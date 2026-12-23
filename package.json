@@ -40,5 +40,9 @@
     "test": "vitest run",
     "art": "node art/build.mjs",
     "purge": "node --conditions=react-server --env-file-if-exists=.env.local scripts/purge.ts"
+  },
+  "overrides": {
+    "jwks-rsa": "3.2.0",
+    "jose": "4.15.9"
   }
 }
