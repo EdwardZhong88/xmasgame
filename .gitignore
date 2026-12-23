@@ -1,0 +1,13 @@
+node_modules/
+.next/
+.next-demo/
+*.tsbuildinfo
+next-env.d.ts
+.env
+.env.*
+!.env.example
+test-results/
+playwright-report/
+
+# Danh sách, email và ảnh thật của mọi người. Không bao giờ đưa lên GitHub.
+private/

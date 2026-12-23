@@ -1,0 +1,441 @@
+import { randomUUID } from 'node:crypto'
+import { CAPTIONS, FALLBACK_CAPTION } from '../content/captions.ts'
+import { QUESTIONS, QUESTION_VERSION } from '../content/questions.ts'
+import { assignCaptions, sharedCodes, type CaptionCode } from '../domain/captions.ts'
+import { BODY_KEYS, PAIRS, PLAYERS, PURGE_AFTER_DAYS } from '../domain/constants.ts'
+import type { CommandDto, StageMode } from '../domain/dto.ts'
+import {
+  ALGORITHM_VERSION,
+  match,
+  shuffle,
+  type MatchResult,
+  type MatchRow,
+} from '../domain/match.mjs'
+import { duplicateNames } from '../domain/names.ts'
+import { checkRows, type RosterRow } from '../domain/roster.ts'
+import { can, hasResult, stateAfterReveal } from '../domain/states.ts'
+import type { Row } from '../store/types.ts'
+import { runCommand } from './commands.ts'
+import type { AppContext, Principal } from './context.ts'
+import {
+  paths,
+  toPerson,
+  type EmailIndexDoc,
+  type EventDoc,
+  type MemberDoc,
+  type ResultDoc,
+  type RevealDoc,
+  type RoundDoc,
+  type SubmissionDoc,
+} from './docs.ts'
+import { conflict, invalid, notFound, stateChanged } from './errors.ts'
+import { assertDistinctNames, newMember, requireState, toCommandDto } from './roster-service.ts'
+
+interface CommandInput {
+  key: string | null
+  expectedRevision: number
+}
+
+/** Bốc đều 18 người trong số có mặt, phần còn lại thành hàng dự bị theo đúng thứ tự đã trộn. */
+export function draw(
+  ctx: AppContext,
+  actor: Principal,
+  input: CommandInput,
+): Promise<CommandDto> {
+  return runCommand(ctx, {
+    actor,
+    action: 'draw',
+    key: input.key,
+    payload: { expectedRevision: input.expectedRevision },
+    expectedRevision: input.expectedRevision,
+    run: async (tx, event) => {
+      requireState('draw', event)
+      const path = paths(ctx.config.eventId)
+      const members = await tx.list<MemberDoc>(path.collection('members'))
+      const present = members.filter((m) => m.data.present)
+      if (present.length < PLAYERS)
+        throw invalid(
+          'NOT_ENOUGH_PLAYERS',
+          `Còn thiếu ${PLAYERS - present.length} người có mặt để đủ ${PLAYERS}.`,
+          { present: present.length, missing: PLAYERS - present.length },
+        )
+      assertDistinctNames(duplicateNames(present.map((m) => m.data.displayName)))
+
+      const order = shuffle(
+        present.map((m) => m.id),
+        ctx.rand,
+      )
+      const selectedIds = order.slice(0, PLAYERS)
+      const reserveIds = order.slice(PLAYERS)
+      // Mỗi thân dùng cho ba người, trộn một lần rồi gắn cố định theo suất.
+      const bodies = shuffle(
+        Array.from({ length: PLAYERS }, (_, i) => BODY_KEYS[i % BODY_KEYS.length] ?? 'santa'),
+        ctx.rand,
+      )
+      for (const { id, data } of members) {
+        const slot = selectedIds.indexOf(id)
+        if (slot >= 0)
+          tx.update(path.member(id), {
+            status: 'selected',
+            slot: slot + 1,
+            bodyKey: bodies[slot] ?? 'santa',
+          })
+        else if (reserveIds.includes(id))
+          tx.update(path.member(id), { status: 'reserve', slot: null })
+        else if (data.status !== 'invited')
+          tx.update(path.member(id), { status: 'invited', slot: null })
+      }
+      return { patch: { selectedIds, reserveIds }, response: toCommandDto }
+    },
+  })
+}
+
+/** Chốt danh sách và chụp lại bộ câu hỏi trong cùng một giao dịch. */
+export function openRound(
+  ctx: AppContext,
+  actor: Principal,
+  input: CommandInput,
+): Promise<CommandDto> {
+  return runCommand(ctx, {
+    actor,
+    action: 'open',
+    key: input.key,
+    payload: { expectedRevision: input.expectedRevision },
+    expectedRevision: input.expectedRevision,
+    run: async (tx, event) => {
+      requireState('open', event)
+      if (event.selectedIds.length !== PLAYERS)
+        throw invalid('DRAW_FIRST', `Cần bốc đủ ${PLAYERS} người trước khi mở trả lời.`)
+      const path = paths(ctx.config.eventId)
+      const selected = await tx.getMany<MemberDoc>(event.selectedIds.map(path.member))
+      if (selected.some((m) => !m?.present || m.status !== 'selected')) throw stateChanged()
+      assertDistinctNames(duplicateNames(selected.map((m) => m?.displayName ?? '')))
+      const round: RoundDoc = {
+        version: QUESTION_VERSION,
+        questions: QUESTIONS.map((q) => ({
+          id: q.id,
+          prompt: q.prompt,
+          options: q.options.map((o) => ({ ...o })),
+        })),
+        openedAt: ctx.now(),
+        lockedAt: null,
+      }
+      tx.set(path.round, round)
+      return {
+        patch: { state: 'OPEN', questionVersion: QUESTION_VERSION, submittedCount: 0 },
+        response: toCommandDto,
+      }
+    },
+  })
+}
+
+export interface ReplaceInput extends CommandInput {
+  outgoingId: string
+  reserveId: string | null
+  newMember: RosterRow | null
+  /** MC xác nhận không còn ai trong hàng dự bị ở lại tiệc. */
+  reservesGone: boolean
+}
+
+/** Thay một người chưa nộp. Nếu họ vừa kịp nộp trong lúc này thì lệnh bị từ chối. */
+export function replacePlayer(
+  ctx: AppContext,
+  actor: Principal,
+  input: ReplaceInput,
+): Promise<CommandDto> {
+  const { key, ...payload } = input
+  return runCommand(ctx, {
+    actor,
+    action: 'replace',
+    key,
+    payload,
+    targetId: input.outgoingId,
+    expectedRevision: input.expectedRevision,
+    run: async (tx, event) => {
+      requireState('replace', event)
+      const path = paths(ctx.config.eventId)
+      if (!event.selectedIds.includes(input.outgoingId))
+        throw invalid('NOT_IN_ROUND', 'Người này không còn trong lượt chơi.')
+      const outgoing = await tx.get<MemberDoc>(path.member(input.outgoingId))
+      const submission = await tx.get<SubmissionDoc>(path.submission(input.outgoingId))
+      if (!outgoing) throw stateChanged()
+      if (submission || outgoing.submittedAt)
+        throw conflict('ALREADY_SUBMITTED', 'Người này vừa gửi bài nên không thay được nữa.')
+
+      const seat = {
+        status: 'selected' as const,
+        slot: outgoing.slot,
+        bodyKey: outgoing.bodyKey,
+        present: true,
+      }
+      let incomingId: string
+      let write: () => void
+
+      if (input.reserveId) {
+        incomingId = input.reserveId
+        if (!event.reserveIds.includes(incomingId))
+          throw invalid('NOT_RESERVE', 'Người này không còn trong hàng dự bị.')
+        const incoming = await tx.get<MemberDoc>(path.member(incomingId))
+        if (!incoming?.present) throw invalid('NOT_PRESENT', 'Người dự bị này chưa có mặt.')
+        write = () => tx.update(path.member(incomingId), seat)
+      } else if (input.newMember) {
+        if (event.reserveIds.length > 0 && !input.reservesGone)
+          throw invalid('RESERVES_LEFT', 'Vẫn còn người trong hàng dự bị. Mời họ trước nhé.')
+        const row = checkRows([input.newMember], new Set())[0]
+        if (!row || row.errors.length)
+          throw invalid('BAD_ROWS', row?.errors.join('. ') ?? 'Thiếu thông tin người mới.')
+        const others = await tx.getMany<MemberDoc>(
+          event.selectedIds.filter((id) => id !== input.outgoingId).map(path.member),
+        )
+        const known = await tx.get<EmailIndexDoc>(path.emailIndex(row.email))
+        const existing = known ? await tx.get<MemberDoc>(path.member(known.memberId)) : null
+        if (known && existing) {
+          if (existing.status === 'selected')
+            throw invalid('ALREADY_PLAYING', 'Người này đã có trong 18 người chơi.')
+          incomingId = known.memberId
+          write = () =>
+            tx.update(path.member(known.memberId), { ...seat, displayName: row.displayName })
+        } else {
+          incomingId = randomUUID()
+          write = () => {
+            tx.create(path.member(incomingId), newMember(row, 0, ctx.now(), seat))
+            tx.set(path.emailIndex(row.email), { memberId: incomingId })
+          }
+        }
+        assertDistinctNames(
+          duplicateNames([...others.map((m) => m?.displayName ?? ''), row.displayName]),
+        )
+      } else {
+        throw invalid('MISSING_REPLACEMENT', 'Chưa chọn người vào thay.')
+      }
+
+      write()
+      tx.update(path.member(input.outgoingId), { status: 'replaced', slot: null })
+      tx.delete(path.draft(input.outgoingId))
+      return {
+        patch: {
+          selectedIds: event.selectedIds.map((id) => (id === input.outgoingId ? incomingId : id)),
+          reserveIds: event.reserveIds.filter((id) => id !== incomingId),
+        },
+        response: toCommandDto,
+      }
+    },
+  })
+}
+
+/** Bài nộp phải khớp chính xác 18 suất và đúng phiên bản câu hỏi, nếu không thì dừng. */
+export function verifyRound(
+  event: EventDoc,
+  round: RoundDoc | null,
+  submissions: readonly Row<SubmissionDoc>[],
+): MatchRow[] {
+  const expected = new Set(event.selectedIds)
+  const valid =
+    round !== null &&
+    round.version === event.questionVersion &&
+    expected.size === PLAYERS &&
+    submissions.length === PLAYERS &&
+    submissions.every(
+      (s) =>
+        expected.has(s.id) &&
+        s.data.questionVersion === round.version &&
+        /^[ABCD]{5}$/.test(s.data.answers),
+    )
+  if (!valid)
+    throw invalid('ROUND_INVALID', 'Dữ liệu bài nộp chưa khớp 18 người chơi nên chưa ghép.')
+  return submissions.map((s) => ({ id: s.id, answers: s.data.answers }))
+}
+
+/** Tự kiểm tra lại kết quả trước khi lưu: đủ 9 cặp, 18 người khác nhau, tổng điểm đúng. */
+export function verifyResult(result: MatchResult, rows: readonly MatchRow[]): void {
+  const answers = new Map(rows.map((r) => [r.id, r.answers]))
+  const people = new Set(result.pairs.flatMap((p) => [p.left, p.right]))
+  const total = result.pairs.reduce(
+    (sum, p) =>
+      sum + sharedCodes(answers.get(p.left) ?? '', answers.get(p.right) ?? '').length,
+    0,
+  )
+  const ok =
+    result.pairs.length === PAIRS &&
+    people.size === PLAYERS &&
+    [...people].every((id) => answers.has(id)) &&
+    total === result.score
+  if (!ok) throw new Error('Kết quả ghép không hợp lệ')
+}
+
+interface MatchDto extends CommandDto {
+  pairCount: number
+}
+
+/**
+ * Tính ngoài giao dịch trên dữ liệu READY đã khóa, rồi ghi một lần duy nhất.
+ * Hai MC cùng bấm thì người sau nhận lại trạng thái hiện có. Không có đường nào để ghép lại.
+ */
+export async function matchRound(
+  ctx: AppContext,
+  actor: Principal,
+  input: CommandInput,
+): Promise<MatchDto> {
+  const toDto = (event: EventDoc): MatchDto => ({ ...toCommandDto(event), pairCount: PAIRS })
+  const path = paths(ctx.config.eventId)
+  const event = await ctx.snapshot.event({ fresh: true })
+  if (!event) throw notFound()
+  if (hasResult(event.state)) return toDto(event)
+  if (!can('match', event.state))
+    throw conflict('NOT_READY', `Chưa đủ ${PLAYERS} bài nên chưa ghép được.`)
+  if (event.revision !== input.expectedRevision) throw stateChanged()
+
+  const [round, submissions] = await Promise.all([
+    ctx.store.get<RoundDoc>(path.round),
+    ctx.store.list<SubmissionDoc>(path.collection('submissions')),
+  ])
+  const rows = verifyRound(event, round, submissions)
+  const result = match(rows, ctx.rand)
+  verifyResult(result, rows)
+  const captions = assignCaptions(
+    result.pairs,
+    new Map(rows.map((r) => [r.id, r.answers])),
+    ctx.rand,
+  )
+
+  return runCommand<MatchDto>(ctx, {
+    actor,
+    action: 'match',
+    key: input.key,
+    payload: { expectedRevision: input.expectedRevision },
+    settled: (current) => (hasResult(current.state) ? toDto(current) : null),
+    expectedRevision: input.expectedRevision,
+    run: async (tx, current) => {
+      requireState('match', current)
+      if (await tx.get<ResultDoc>(path.result)) throw stateChanged()
+      const doc: ResultDoc = {
+        pairs: result.pairs.map((p, i) => ({ ...p, caption: captions[i] ?? null })),
+        score: result.score,
+        ways: result.ways,
+        algorithm: ALGORITHM_VERSION,
+        createdAt: ctx.now(),
+      }
+      tx.create(path.result, doc)
+      return {
+        patch: { state: 'MATCHED', revealedCount: 0, stageMode: 'current', stageIndex: 0 },
+        response: toDto,
+      }
+    },
+  })
+}
+
+interface RevealResultDto extends CommandDto {
+  revealedCount: number
+}
+
+function optionText(round: RoundDoc, code: CaptionCode): string {
+  const question = round.questions.find((q) => q.id === code.slice(0, 2))
+  return question?.options.find((o) => o.id === code.slice(2))?.text ?? ''
+}
+
+/** Mở đúng hộp kế tiếp. Chỉ lúc này dữ liệu của cặp mới rời khỏi vùng private. */
+export function revealNext(
+  ctx: AppContext,
+  actor: Principal,
+  input: { key: string | null; expectedIndex: number },
+): Promise<RevealResultDto> {
+  return runCommand<RevealResultDto>(ctx, {
+    actor,
+    action: 'reveal',
+    key: input.key,
+    payload: { expectedIndex: input.expectedIndex },
+    targetId: String(input.expectedIndex),
+    run: async (tx, event) => {
+      requireState('reveal', event)
+      const index = event.revealedCount + 1
+      if (input.expectedIndex !== index || index > PAIRS) throw stateChanged()
+      const path = paths(ctx.config.eventId)
+      const result = await tx.get<ResultDoc>(path.result)
+      const round = await tx.get<RoundDoc>(path.round)
+      const pair = result?.pairs[index - 1]
+      if (!pair || !round) throw new Error(`Thiếu dữ liệu cặp ${index}`)
+      const [left, right] = await tx.getMany<MemberDoc>([
+        path.member(pair.left),
+        path.member(pair.right),
+      ])
+      if (!left || !right) throw new Error(`Thiếu người chơi ở cặp ${index}`)
+
+      const doc: RevealDoc = {
+        index,
+        leftId: pair.left,
+        rightId: pair.right,
+        left: toPerson(pair.left, left),
+        right: toPerson(pair.right, right),
+        sharedChoiceText: pair.caption ? optionText(round, pair.caption) : null,
+        mcLine: pair.caption ? CAPTIONS[pair.caption] : FALLBACK_CAPTION,
+        perfectMatch: pair.score === round.questions.length,
+        revealedAt: ctx.now(),
+      }
+      tx.create(path.reveal(index), doc)
+      return {
+        patch: {
+          revealedCount: index,
+          state: stateAfterReveal(index),
+          stageMode: 'current',
+          stageIndex: index,
+        },
+        response: (next) => ({ ...toCommandDto(next), revealedCount: next.revealedCount }),
+      }
+    },
+  })
+}
+
+/** Điều khiển màn hình lớn. Không đổi cặp, thứ tự hay số hộp đã mở. */
+export function setStage(
+  ctx: AppContext,
+  actor: Principal,
+  input: { key: string | null; mode: StageMode; index: number | null },
+): Promise<CommandDto> {
+  return runCommand(ctx, {
+    actor,
+    action: 'stage',
+    key: input.key,
+    payload: { mode: input.mode, index: input.index },
+    run: async (_tx, event) => {
+      requireState('stage', event)
+      if (input.mode === 'grid') {
+        if (event.revealedCount < PAIRS)
+          throw invalid('GRID_TOO_EARLY', `Mở đủ ${PAIRS} cặp rồi mới xem được cả lưới.`)
+        return { patch: { stageMode: 'grid' }, response: toCommandDto }
+      }
+      const index =
+        input.mode === 'replay' ? (input.index ?? event.stageIndex) : event.revealedCount
+      if (!Number.isInteger(index) || index < 1 || index > event.revealedCount)
+        throw invalid('NOT_REVEALED', 'Cặp này chưa được mở.')
+      return {
+        patch:
+          input.mode === 'replay'
+            ? { stageMode: 'replay', stageIndex: index, replaySeq: event.replaySeq + 1 }
+            : { stageMode: 'current', stageIndex: index },
+        response: toCommandDto,
+      }
+    },
+  })
+}
+
+/** Kết thúc: thu hồi quyền xem của người chơi và đặt lịch xóa dữ liệu cá nhân. */
+export function closeEvent(
+  ctx: AppContext,
+  actor: Principal,
+  input: CommandInput & { confirm: boolean },
+): Promise<CommandDto> {
+  return runCommand(ctx, {
+    actor,
+    action: 'close',
+    key: input.key,
+    payload: { expectedRevision: input.expectedRevision, confirm: input.confirm },
+    expectedRevision: input.expectedRevision,
+    run: async (_tx, event) => {
+      requireState('close', event)
+      if (!input.confirm) throw invalid('CONFIRM_REQUIRED', 'Cần xác nhận trước khi đóng.')
+      const closedAt = ctx.now()
+      const purgeAt = new Date(closedAt.getTime() + PURGE_AFTER_DAYS * 24 * 60 * 60 * 1000)
+      return { patch: { state: 'CLOSED', closedAt, purgeAt }, response: toCommandDto }
+    },
+  })
+}
