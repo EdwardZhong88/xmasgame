@@ -227,7 +227,7 @@
   align-items: flex-end;
   justify-content: center;
   gap: calc(var(--u) * 2);
-  --doll: calc(var(--u) * 19.4);
+  --doll: calc(var(--u) * 17.6);
 }
 
 .pair-gift {
@@ -251,8 +251,12 @@
   align-items: center;
   gap: calc(var(--u) * 1.6);
   width: 100%;
-  font-size: max(calc(var(--u) * 4), 30px);
+  font-size: max(calc(var(--u) * 3.7), 28px);
   line-height: 1.06;
+}
+
+.pair-names[data-long='true'] {
+  font-size: max(calc(var(--u) * 2.95), 24px);
 }
 
 .pair-names span:first-child {
@@ -272,7 +276,7 @@
 }
 
 .pair-line {
-  max-width: calc(var(--u) * 78);
+  max-width: calc(var(--u) * 88);
   font-size: calc(var(--u) * 2.1);
   font-weight: 600;
   text-wrap: balance;

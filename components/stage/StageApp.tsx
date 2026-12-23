@@ -281,7 +281,10 @@ function Scene({
         </div>
       </div>
       <div className="pair-text">
-        <h1 className="pair-names">
+        <h1
+          className="pair-names"
+          data-long={Math.max(reveal.left.name.length, reveal.right.name.length) > 30}
+        >
           <span>{reveal.left.name}</span>
           <span className="pair-amp" aria-label="và">
             &amp;

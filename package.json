@@ -38,6 +38,7 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "art": "node art/build.mjs"
+    "art": "node art/build.mjs",
+    "purge": "node --conditions=react-server --env-file-if-exists=.env.local scripts/purge.ts"
   }
 }
