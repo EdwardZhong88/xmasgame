@@ -75,10 +75,10 @@ export async function getState(
     const me: MeDto = {
       ...toPerson(memberId, member),
       status: member.status,
-      submittedAt: member.submittedAt?.toISOString() ?? null,
+      submittedAt: member.absent ? null : (member.submittedAt?.toISOString() ?? null),
     }
     dto.me = me
-    if (playing && can('submit', event.state) && !member.submittedAt) {
+    if (playing && can('submit', event.state) && (!member.submittedAt || member.absent)) {
       const round = await ctx.snapshot.round(event)
       dto.questions = round?.questions ?? null
       dto.questionVersion = round?.version ?? null
@@ -121,6 +121,7 @@ export async function getRoster(
       slot: m.slot,
       joined: m.uid !== null,
       submitted: m.submittedAt !== null,
+      absent: m.absent,
     }))
     .sort((a, b) => a.name.localeCompare(b.name, 'vi'))
   return {

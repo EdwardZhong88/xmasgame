@@ -8,7 +8,7 @@ export type CaptionCode = `${QuestionId}${OptionId}`
 export function sharedCodes(a: string, b: string): CaptionCode[] {
   const codes: CaptionCode[] = []
   QUESTION_IDS.forEach((q, i) => {
-    if (a[i] !== undefined && a[i] === b[i]) codes.push(`${q}${a[i] as OptionId}`)
+    if (a[i] !== undefined && a[i] !== '0' && a[i] === b[i]) codes.push(`${q}${a[i] as OptionId}`)
   })
   return codes
 }

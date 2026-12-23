@@ -21,6 +21,7 @@ export type Action =
   | 'replace'
   | 'draft'
   | 'submit'
+  | 'absent'
   | 'match'
   | 'reveal'
   | 'stage'
@@ -37,6 +38,7 @@ const ALLOWED: Record<Action, readonly EventState[]> = {
   replace: ['OPEN'],
   draft: ['OPEN'],
   submit: ['OPEN'],
+  absent: ['OPEN'],
   match: ['READY'],
   reveal: ['MATCHED', 'REVEALING'],
   stage: ['REVEALING', 'FINISHED'],

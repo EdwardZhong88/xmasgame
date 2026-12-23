@@ -15,6 +15,9 @@ export type OptionId = (typeof OPTION_IDS)[number]
 export const BODY_KEYS = ['santa', 'elf', 'deer', 'snow', 'cookie', 'polar'] as const
 export type BodyKey = (typeof BODY_KEYS)[number]
 
+/** Đáp án tự động của người vắng. Số 0 không bao giờ tính là trùng, kể cả với số 0 khác. */
+export const ABSENT_ANSWERS = '00000'
+
 export const MAX_NAME_LENGTH = 60
 export const MAX_IMPORT_ROWS = 200
 

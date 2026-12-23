@@ -38,6 +38,8 @@ export interface MemberDoc {
   photoRevision: number
   startedAt: Date | null
   submittedAt: Date | null
+  /** Bài hiện có là bài 0 điểm tự động. Tới kịp trước khi đủ 18 bài thì vẫn trả lời được. */
+  absent: boolean
   createdAt: Date
 }
 

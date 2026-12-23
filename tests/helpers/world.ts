@@ -19,6 +19,7 @@ import * as memberPhoto from '../../app/api/events/[eventId]/admin/members/[memb
 import * as draw from '../../app/api/events/[eventId]/admin/draw/route.ts'
 import * as open from '../../app/api/events/[eventId]/admin/open/route.ts'
 import * as replace from '../../app/api/events/[eventId]/admin/replace/route.ts'
+import * as absent from '../../app/api/events/[eventId]/admin/absent/route.ts'
 import * as match from '../../app/api/events/[eventId]/admin/match/route.ts'
 import * as reveal from '../../app/api/events/[eventId]/admin/reveal/route.ts'
 import * as stage from '../../app/api/events/[eventId]/admin/stage/route.ts'
@@ -44,6 +45,7 @@ const ROUTES: [RegExp, Module][] = [
   [/^\/admin\/draw$/, draw],
   [/^\/admin\/open$/, open],
   [/^\/admin\/replace$/, replace],
+  [/^\/admin\/absent$/, absent],
   [/^\/admin\/match$/, match],
   [/^\/admin\/reveal$/, reveal],
   [/^\/admin\/stage$/, stage],

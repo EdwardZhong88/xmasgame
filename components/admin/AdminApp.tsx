@@ -165,12 +165,13 @@ function Control({
   command: Command
 }) {
   const { busy, error, run } = useAction()
-  const [asking, setAsking] = useState<'match' | 'close' | null>(null)
+  const [asking, setAsking] = useState<'match' | 'close' | 'absent' | null>(null)
   const expectedRevision = state.revision
   const act = (name: string, path: string, body: Record<string, unknown> = {}) =>
     void run(name, () => command(path, body)).then(() => setAsking(null))
 
-  const missing = PLAYERS - roster.presentCount
+  const missing = PLAYERS - roster.members.length
+  const away = Math.max(0, PLAYERS - roster.presentCount)
   const drawn = roster.selectedIds.length === PLAYERS
   const byId = new Map(roster.members.map((m) => [m.id, m]))
   const pending = roster.selectedIds.map((id) => byId.get(id)).filter((m) => m && !m.submitted)
@@ -191,9 +192,12 @@ function Control({
           <h2>Bốc 18 người chơi</h2>
           <p className="big-line">
             Có mặt {roster.presentCount} · Cần {PLAYERS} · Dự bị{' '}
-            {drawn ? roster.reserveIds.length : Math.max(0, -missing)}
+            {drawn ? roster.reserveIds.length : Math.max(0, roster.presentCount - PLAYERS)}
           </p>
-          {missing > 0 && <p className="warn">Còn thiếu {missing} người có mặt.</p>}
+          {missing > 0 && <p className="warn">Danh sách còn thiếu {missing} người.</p>}
+          {missing <= 0 && away > 0 && (
+            <p className="warn">{away} người vắng vẫn giữ suất, tự động 0 điểm khi mở trả lời.</p>
+          )}
           <button
             type="button"
             className={`btn btn-wide ${drawn ? 'btn-wool' : ''}`}
@@ -237,6 +241,9 @@ function Control({
                     key={m.id}
                     member={m}
                     reserve={byId.get(roster.reserveIds[0] ?? '') ?? null}
+                    onAbsent={() =>
+                      act('absent', '/admin/absent', { ids: [m.id], expectedRevision })
+                    }
                     onReplace={(body) =>
                       run('replace', () =>
                         command('/admin/replace', { ...body, outgoingId: m.id, expectedRevision }),
@@ -246,6 +253,35 @@ function Control({
                 ),
             )}
           </ul>
+          {asking === 'absent' ? (
+            <>
+              <p>{pending.length} người chưa gửi sẽ nhận 0 điểm và vẫn được ghép cặp.</p>
+              <button
+                type="button"
+                className="btn btn-red btn-wide"
+                disabled={busy !== null}
+                onClick={() =>
+                  act('absent', '/admin/absent', {
+                    ids: pending.flatMap((m) => (m ? [m.id] : [])),
+                    expectedRevision,
+                  })
+                }
+              >
+                Đúng, họ vắng mặt
+              </button>
+              <button type="button" className="link-btn" onClick={() => setAsking(null)}>
+                Khoan đã
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-wool btn-wide"
+              onClick={() => setAsking('absent')}
+            >
+              Tất cả người chưa gửi đều vắng
+            </button>
+          )}
           <button type="button" className="btn btn-wide" disabled>
             Ghép {PAIRS} cặp (chờ đủ {PLAYERS} bài)
           </button>
@@ -292,6 +328,13 @@ function Control({
               {current.sharedChoice && <p>Cả hai cùng chọn… {current.sharedChoice}</p>}
               <p className="script-line">{current.mcLine}</p>
               {current.perfect && <p className="warn">Chung sóng cả 5 câu!</p>}
+              {[current.left, current.right]
+                .filter((p) => byId.get(p.id)?.absent)
+                .map((p) => (
+                  <p key={p.id} className="warn">
+                    {p.name} đang vắng, nhờ người nhận quà hộ.
+                  </p>
+                ))}
             </div>
           )}
           {opening && (
@@ -384,10 +427,12 @@ function Control({
 function Pending({
   member,
   reserve,
+  onAbsent,
   onReplace,
 }: {
   member: RosterMemberDto
   reserve: RosterMemberDto | null
+  onAbsent: () => void
   onReplace: (body: Record<string, unknown>) => Promise<boolean>
 }) {
   const [open, setOpen] = useState(false)
@@ -398,9 +443,14 @@ function Pending({
       <span>
         {member.name} <small>{member.joined ? 'đã vào phòng' : 'chưa đăng nhập'}</small>
       </span>
-      <button type="button" className="link-btn" onClick={() => setOpen((o) => !o)}>
-        Thay người
-      </button>
+      <span className="row-actions">
+        <button type="button" className="link-btn" onClick={onAbsent}>
+          Vắng mặt
+        </button>
+        <button type="button" className="link-btn" onClick={() => setOpen((o) => !o)}>
+          Thay
+        </button>
+      </span>
       {open && (
         <div className="replace">
           {reserve ? (
@@ -573,7 +623,13 @@ function Roster({
               {m.status === 'selected' && <span>Người chơi</span>}
               {m.status === 'reserve' && <span>Dự bị</span>}
               {m.status === 'replaced' && <span>Đã thay</span>}
-              {m.submitted ? <span data-ok>Đã nộp</span> : m.joined && <span>Đã vào</span>}
+              {m.absent ? (
+                <span>Vắng, 0 điểm</span>
+              ) : m.submitted ? (
+                <span data-ok>Đã nộp</span>
+              ) : (
+                m.joined && <span>Đã vào</span>
+              )}
             </span>
             <span className="row-actions">
               {canPhoto && (

@@ -68,6 +68,8 @@ export interface RosterMemberDto extends PersonDto {
   slot: number | null
   /** Đã đăng nhập ít nhất một lần. */
   joined: boolean
+  /** Vắng mặt, được tự động cho 0 điểm. */
+  absent: boolean
   submitted: boolean
 }
 

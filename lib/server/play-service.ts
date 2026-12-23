@@ -61,7 +61,7 @@ export async function saveDraft(
       tx.get<DraftDoc>(path.draft(memberId)),
     ])
     if (member?.status !== 'selected') throw notPlaying()
-    if (member.submittedAt) throw alreadySubmitted()
+    if (member.submittedAt && !member.absent) throw alreadySubmitted()
     if ((draft?.revision ?? 0) !== input.draftRevision)
       throw conflict(
         'DRAFT_CONFLICT',
@@ -114,7 +114,7 @@ export async function submitAnswers(
     ])
     if (!event || !member) throw stateChanged()
 
-    if (submission) {
+    if (submission && !member.absent) {
       const same =
         submission.answers === encoded && submission.questionVersion === input.questionVersion
       if (!same) throw alreadySubmitted()
@@ -126,7 +126,8 @@ export async function submitAnswers(
       throw invalid('WRONG_VERSION', 'Bộ câu hỏi đã thay đổi. Bạn tải lại trang nhé.')
 
     const now = ctx.now()
-    const submittedCount = event.submittedCount + 1
+    // Người từng bị đánh dấu vắng đã được đếm một lần, bài thật chỉ thay bài 0 điểm.
+    const submittedCount = event.submittedCount + (submission ? 0 : 1)
     const state = stateAfterSubmit(submittedCount)
     const doc: SubmissionDoc = {
       answers: encoded,
@@ -134,8 +135,13 @@ export async function submitAnswers(
       submittedAt: now,
       requestId: input.requestId,
     }
-    tx.create(path.submission(memberId), doc)
-    tx.update(path.member(memberId), { submittedAt: now, startedAt: draft?.startedAt ?? null })
+    if (submission) tx.set(path.submission(memberId), doc)
+    else tx.create(path.submission(memberId), doc)
+    tx.update(path.member(memberId), {
+      submittedAt: now,
+      startedAt: draft?.startedAt ?? null,
+      absent: false,
+    })
     tx.update(path.event, { submittedCount, state, revision: event.revision + 1 })
     if (state === 'READY') tx.update(path.round, { lockedAt: now })
     return { submittedAt: now.toISOString() }

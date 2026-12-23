@@ -52,6 +52,7 @@ export function newMember(
     photoRevision: 0,
     startedAt: null,
     submittedAt: null,
+    absent: false,
     createdAt: now,
     ...extra,
   }

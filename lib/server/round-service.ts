@@ -2,7 +2,13 @@ import { randomUUID } from 'node:crypto'
 import { CAPTIONS, FALLBACK_CAPTION } from '../content/captions.ts'
 import { QUESTIONS, QUESTION_VERSION } from '../content/questions.ts'
 import { assignCaptions, sharedCodes, type CaptionCode } from '../domain/captions.ts'
-import { BODY_KEYS, PAIRS, PLAYERS, PURGE_AFTER_DAYS } from '../domain/constants.ts'
+import {
+  ABSENT_ANSWERS,
+  BODY_KEYS,
+  PAIRS,
+  PLAYERS,
+  PURGE_AFTER_DAYS,
+} from '../domain/constants.ts'
 import type { CommandDto, StageMode } from '../domain/dto.ts'
 import {
   ALGORITHM_VERSION,
@@ -13,8 +19,8 @@ import {
 } from '../domain/match.mjs'
 import { duplicateNames } from '../domain/names.ts'
 import { checkRows, type RosterRow } from '../domain/roster.ts'
-import { can, hasResult, stateAfterReveal } from '../domain/states.ts'
-import type { Row } from '../store/types.ts'
+import { can, hasResult, stateAfterReveal, stateAfterSubmit } from '../domain/states.ts'
+import type { Row, Tx } from '../store/types.ts'
 import { runCommand } from './commands.ts'
 import type { AppContext, Principal } from './context.ts'
 import {
@@ -36,7 +42,25 @@ interface CommandInput {
   expectedRevision: number
 }
 
-/** Bốc đều 18 người trong số có mặt, phần còn lại thành hàng dự bị theo đúng thứ tự đã trộn. */
+/** Bài 0 điểm cho người vắng: vẫn giữ suất và được ghép, nhưng không trùng với ai. */
+function writeAbsent(tx: Tx, eventId: string, ids: readonly string[], version: string, now: Date) {
+  const path = paths(eventId)
+  for (const id of ids) {
+    const doc: SubmissionDoc = {
+      answers: ABSENT_ANSWERS,
+      questionVersion: version,
+      submittedAt: now,
+      requestId: 'absent',
+    }
+    tx.create(path.submission(id), doc)
+    tx.update(path.member(id), { submittedAt: now, absent: true })
+  }
+}
+
+/**
+ * Bốc đều 18 người trong số có mặt, phần còn lại thành hàng dự bị theo đúng thứ tự đã trộn.
+ * Không đủ 18 người có mặt thì lấy hết, rồi thêm người vắng trong danh sách cho đủ suất.
+ */
 export function draw(
   ctx: AppContext,
   actor: Principal,
@@ -53,16 +77,21 @@ export function draw(
       const path = paths(ctx.config.eventId)
       const members = await tx.list<MemberDoc>(path.collection('members'))
       const present = members.filter((m) => m.data.present)
-      if (present.length < PLAYERS)
+      if (members.length < PLAYERS || present.length === 0)
         throw invalid(
           'NOT_ENOUGH_PLAYERS',
-          `Còn thiếu ${PLAYERS - present.length} người có mặt để đủ ${PLAYERS}.`,
-          { present: present.length, missing: PLAYERS - present.length },
+          `Danh sách còn thiếu ${PLAYERS - members.length} người để đủ ${PLAYERS}.`,
+          { present: present.length, missing: PLAYERS - members.length },
         )
-      assertDistinctNames(duplicateNames(present.map((m) => m.data.displayName)))
+      const absent = shuffle(
+        members.filter((m) => !m.data.present),
+        ctx.rand,
+      ).slice(0, Math.max(0, PLAYERS - present.length))
+      const pool = [...present, ...absent]
+      assertDistinctNames(duplicateNames(pool.map((m) => m.data.displayName)))
 
       const order = shuffle(
-        present.map((m) => m.id),
+        pool.map((m) => m.id),
         ctx.rand,
       )
       const selectedIds = order.slice(0, PLAYERS)
@@ -108,7 +137,7 @@ export function openRound(
         throw invalid('DRAW_FIRST', `Cần bốc đủ ${PLAYERS} người trước khi mở trả lời.`)
       const path = paths(ctx.config.eventId)
       const selected = await tx.getMany<MemberDoc>(event.selectedIds.map(path.member))
-      if (selected.some((m) => !m?.present || m.status !== 'selected')) throw stateChanged()
+      if (selected.some((m) => m?.status !== 'selected')) throw stateChanged()
       assertDistinctNames(duplicateNames(selected.map((m) => m?.displayName ?? '')))
       const round: RoundDoc = {
         version: QUESTION_VERSION,
@@ -121,10 +150,48 @@ export function openRound(
         lockedAt: null,
       }
       tx.set(path.round, round)
+      const absent = event.selectedIds.filter((_, i) => !selected[i]?.present)
+      writeAbsent(tx, ctx.config.eventId, absent, QUESTION_VERSION, ctx.now())
       return {
-        patch: { state: 'OPEN', questionVersion: QUESTION_VERSION, submittedCount: 0 },
+        patch: {
+          state: stateAfterSubmit(absent.length),
+          questionVersion: QUESTION_VERSION,
+          submittedCount: absent.length,
+        },
         response: toCommandDto,
       }
+    },
+  })
+}
+
+/** MC xác nhận những người chưa gửi là vắng mặt. Ai vừa kịp gửi bài thì giữ nguyên bài của họ. */
+export function markAbsent(
+  ctx: AppContext,
+  actor: Principal,
+  input: CommandInput & { ids: readonly string[] },
+): Promise<CommandDto> {
+  const ids = [...new Set(input.ids)]
+  return runCommand(ctx, {
+    actor,
+    action: 'absent',
+    key: input.key,
+    payload: { ids, expectedRevision: input.expectedRevision },
+    targetId: ids.length === 1 ? (ids[0] ?? null) : null,
+    expectedRevision: input.expectedRevision,
+    run: async (tx, event) => {
+      requireState('absent', event)
+      if (ids.length === 0 || ids.some((id) => !event.selectedIds.includes(id)))
+        throw invalid('NOT_IN_ROUND', 'Người này không còn trong lượt chơi.')
+      const path = paths(ctx.config.eventId)
+      const members = await tx.getMany<MemberDoc>(ids.map(path.member))
+      const waiting = ids.filter((_, i) => members[i] && !members[i]?.submittedAt)
+      if (waiting.length === 0) return { patch: null, response: toCommandDto }
+      const now = ctx.now()
+      writeAbsent(tx, ctx.config.eventId, waiting, event.questionVersion ?? '', now)
+      const submittedCount = event.submittedCount + waiting.length
+      const state = stateAfterSubmit(submittedCount)
+      if (state === 'READY') tx.update(path.round, { lockedAt: now })
+      return { patch: { submittedCount, state }, response: toCommandDto }
     },
   })
 }
@@ -239,7 +306,7 @@ export function verifyRound(
       (s) =>
         expected.has(s.id) &&
         s.data.questionVersion === round.version &&
-        /^[ABCD]{5}$/.test(s.data.answers),
+        (/^[ABCD]{5}$/.test(s.data.answers) || s.data.answers === ABSENT_ANSWERS),
     )
   if (!valid)
     throw invalid('ROUND_INVALID', 'Dữ liệu bài nộp chưa khớp 18 người chơi nên chưa ghép.')
