@@ -212,24 +212,34 @@ function ring() {
 
 const PAPER = ['var(--snow)', 'var(--gold)', 'var(--cranberry)', 'var(--snow)']
 
+/** Vị trí từng mảnh giấy, cố định theo số cặp để phát lại trông giống lần đầu. */
+function scatter(seed: number): CSSProperties[] {
+  let s = seed * 7919 + 17
+  const next = () => {
+    s = (s * 16807) % 2147483647
+    return s / 2147483647
+  }
+  return Array.from(
+    { length: 70 },
+    (_, i) =>
+      ({
+        left: `${next() * 100}%`,
+        background: PAPER[i % PAPER.length],
+        '--drift': `${(next() - 0.5) * 220}px`,
+        '--spin': `${(next() - 0.5) * 900}deg`,
+        '--size': `${8 + next() * 12}px`,
+        animationDelay: `${1.6 + next() * 0.5}s`,
+        borderRadius: next() > 0.5 ? '50%' : '2px',
+      }) as CSSProperties,
+  )
+}
+
 function Confetti({ seed }: { seed: number }) {
-  const bits = useMemo(() => {
-    let s = seed * 7919 + 17
-    const next = () => ((s = (s * 16807) % 2147483647) / 2147483647)
-    return Array.from({ length: 70 }, (_, i) => ({
-      left: `${next() * 100}%`,
-      background: PAPER[i % PAPER.length],
-      '--drift': `${(next() - 0.5) * 220}px`,
-      '--spin': `${(next() - 0.5) * 900}deg`,
-      '--size': `${8 + next() * 12}px`,
-      animationDelay: `${1.6 + next() * 0.5}s`,
-      borderRadius: next() > 0.5 ? '50%' : '2px',
-    }))
-  }, [seed])
+  const bits = useMemo(() => scatter(seed), [seed])
   return (
     <div className="confetti" aria-hidden>
       {bits.map((style, i) => (
-        <span key={i} style={style as CSSProperties} />
+        <span key={i} style={style} />
       ))}
     </div>
   )
