@@ -99,6 +99,20 @@
   padding-bottom: 8px;
 }
 
+.danger {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  border: 2px solid var(--cranberry);
+  border-radius: 14px;
+  background: var(--snow);
+}
+
+.reset-link {
+  justify-self: start;
+  color: var(--cranberry);
+}
+
 .script {
   display: grid;
   gap: 8px;

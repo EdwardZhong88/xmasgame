@@ -165,7 +165,7 @@ function Control({
   command: Command
 }) {
   const { busy, error, run } = useAction()
-  const [asking, setAsking] = useState<'match' | 'close' | 'absent' | null>(null)
+  const [asking, setAsking] = useState<'match' | 'close' | 'absent' | 'reset' | null>(null)
   const expectedRevision = state.revision
   const act = (name: string, path: string, body: Record<string, unknown> = {}) =>
     void run(name, () => command(path, body)).then(() => setAsking(null))
@@ -406,6 +406,31 @@ function Control({
             ))}
         </>
       )}
+
+      {state.state !== 'DRAFT' &&
+        (asking === 'reset' ? (
+          <div className="danger">
+            <p>
+              <strong>Xóa hết bài đã nộp và kết quả của lượt này?</strong> Danh sách, ảnh và dấu có mặt
+              vẫn giữ. Không lấy lại được.
+            </p>
+            <button
+              type="button"
+              className="btn btn-red btn-wide"
+              disabled={busy !== null}
+              onClick={() => act('reset', '/admin/reset', { expectedRevision, confirm: true })}
+            >
+              Xóa và chơi lại
+            </button>
+            <button type="button" className="link-btn" onClick={() => setAsking(null)}>
+              Khoan đã
+            </button>
+          </div>
+        ) : (
+          <button type="button" className="link-btn reset-link" onClick={() => setAsking('reset')}>
+            Chơi lại từ đầu
+          </button>
+        ))}
 
       {state.state === 'CLOSED' && (
         <>

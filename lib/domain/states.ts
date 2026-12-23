@@ -26,6 +26,7 @@ export type Action =
   | 'reveal'
   | 'stage'
   | 'close'
+  | 'reset'
 
 /** Mỗi thao tác chỉ hợp lệ ở một số trạng thái. Server kiểm tra lại trong giao dịch. */
 const ALLOWED: Record<Action, readonly EventState[]> = {
@@ -43,6 +44,8 @@ const ALLOWED: Record<Action, readonly EventState[]> = {
   reveal: ['MATCHED', 'REVEALING'],
   stage: ['REVEALING', 'FINISHED'],
   close: ['FINISHED'],
+  // Chơi lại được từ mọi bước sau khi đã mở trả lời. Ở DRAFT thì chỉ cần bốc lại.
+  reset: ['OPEN', 'READY', 'MATCHED', 'REVEALING', 'FINISHED', 'CLOSED'],
 }
 
 export function can(action: Action, state: EventState): boolean {

@@ -21,6 +21,7 @@ import * as open from '../../app/api/events/[eventId]/admin/open/route.ts'
 import * as replace from '../../app/api/events/[eventId]/admin/replace/route.ts'
 import * as absent from '../../app/api/events/[eventId]/admin/absent/route.ts'
 import * as match from '../../app/api/events/[eventId]/admin/match/route.ts'
+import * as reset from '../../app/api/events/[eventId]/admin/reset/route.ts'
 import * as reveal from '../../app/api/events/[eventId]/admin/reveal/route.ts'
 import * as stage from '../../app/api/events/[eventId]/admin/stage/route.ts'
 import * as close from '../../app/api/events/[eventId]/admin/close/route.ts'
@@ -47,6 +48,7 @@ const ROUTES: [RegExp, Module][] = [
   [/^\/admin\/replace$/, replace],
   [/^\/admin\/absent$/, absent],
   [/^\/admin\/match$/, match],
+  [/^\/admin\/reset$/, reset],
   [/^\/admin\/reveal$/, reveal],
   [/^\/admin\/stage$/, stage],
   [/^\/admin\/close$/, close],

@@ -121,8 +121,12 @@ export class Poller<T extends Versioned> {
 
   private accept(data: T): void {
     const current = this.state.data
-    const older = current && current.round === data.round && data.revision < current.revision
-    if (current?.round !== data.round) this.since = data.revision
+    // Mốc lượt là thời điểm ISO nên so chuỗi là so thời gian. Lượt cũ về muộn cũng bị bỏ qua.
+    const older =
+      current !== null &&
+      (data.round < current.round ||
+        (data.round === current.round && data.revision < current.revision))
+    if (current && data.round > current.round) this.since = data.revision
     else this.since = Math.max(data.revision, this.since ?? 0)
     this.armStale()
     this.set({

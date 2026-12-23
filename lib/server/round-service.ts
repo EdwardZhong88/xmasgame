@@ -485,6 +485,67 @@ export function setStage(
   })
 }
 
+/**
+ * Chơi lại từ đầu: xóa bài nộp, nháp và kết quả của lượt này rồi quay về bước chuẩn bị.
+ * Giữ nguyên danh sách, ảnh, dấu có mặt và tài khoản đã đăng nhập.
+ */
+export function resetRound(
+  ctx: AppContext,
+  actor: Principal,
+  input: CommandInput & { confirm: boolean },
+): Promise<CommandDto> {
+  return runCommand(ctx, {
+    actor,
+    action: 'reset',
+    key: input.key,
+    payload: { expectedRevision: input.expectedRevision, confirm: input.confirm },
+    expectedRevision: input.expectedRevision,
+    run: async (tx, event) => {
+      requireState('reset', event)
+      if (!input.confirm) throw invalid('CONFIRM_REQUIRED', 'Cần xác nhận trước khi chơi lại.')
+      if (event.purgedAt)
+        throw invalid('PURGED', 'Dữ liệu lượt này đã được xóa. Hãy dùng EVENT_ID mới.')
+      const path = paths(ctx.config.eventId)
+      const [members, drafts, submissions, reveals] = await Promise.all([
+        tx.list<MemberDoc>(path.collection('members')),
+        tx.list(path.collection('drafts')),
+        tx.list(path.collection('submissions')),
+        tx.list(path.collection('reveals')),
+      ])
+      for (const { id } of drafts) tx.delete(path.draft(id))
+      for (const { id } of submissions) tx.delete(path.submission(id))
+      for (const { id } of reveals) tx.delete(`${path.collection('reveals')}/${id}`)
+      tx.delete(path.result)
+      tx.delete(path.round)
+      for (const { id } of members)
+        tx.update(path.member(id), {
+          status: 'invited',
+          slot: null,
+          startedAt: null,
+          submittedAt: null,
+          absent: false,
+        })
+      return {
+        patch: {
+          state: 'DRAFT',
+          questionVersion: null,
+          selectedIds: [],
+          reserveIds: [],
+          submittedCount: 0,
+          revealedCount: 0,
+          stageMode: 'current',
+          stageIndex: 0,
+          closedAt: null,
+          purgeAt: null,
+          // Mốc mới để mọi máy bỏ dữ liệu của lượt cũ.
+          createdAt: ctx.now(),
+        },
+        response: toCommandDto,
+      }
+    },
+  })
+}
+
 /** Kết thúc: thu hồi quyền xem của người chơi và đặt lịch xóa dữ liệu cá nhân. */
 export function closeEvent(
   ctx: AppContext,

@@ -9,7 +9,7 @@ Ngày 23/12/2026.
 | Lệnh | Kết quả |
 |---|---|
 | `npm run lint`, `npm run typecheck` | Không lỗi |
-| `npm test` | 79/79 test đạt |
+| `npm test` | 83/83 test đạt |
 | `npm run build` | Thành công |
 | `node scripts/smoke-demo.mjs` | Trọn một lượt bằng trình duyệt trên bản diễn tập |
 | `node scripts/acceptance-demo.mjs` | 20/20 mục đạt trên bản diễn tập |
@@ -45,6 +45,7 @@ Ngày 23/12/2026.
 ## Khác với PRD, theo yêu cầu của ban tổ chức
 
 - **Người vắng tự động 0 điểm và vẫn giữ suất.** PRD bắt đủ 18 người có mặt mới được bốc. Nay chỉ cần danh sách có từ 18 người, ai vắng nhận bài `00000`. Đáp án 0 không trùng với ai, kể cả với người vắng khác. Tới muộn mà lượt chưa khóa thì vẫn trả lời được.
+- **Nút “Chơi lại từ đầu”.** PRD không cho xóa cả lượt trong lúc chơi. Nay MC xóa được bài nộp và kết quả sau hai lần bấm, danh sách và ảnh giữ nguyên.
 - **Danh sách và ảnh nạp sẵn** khi MC mở `/admin` lần đầu với sự kiện còn trống.
 
 ## Điều cần biết
