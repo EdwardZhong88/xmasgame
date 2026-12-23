@@ -500,6 +500,8 @@ function Roster({
   const { busy, error, run } = useAction()
   const [query, setQuery] = useState('')
   const [editing, setEditing] = useState<RosterMemberDto | null>(null)
+  // Đổi dấu ngay khi chạm, rồi chờ server xác nhận.
+  const [ticking, setTicking] = useState<{ id: string; present: boolean } | null>(null)
   const [note, setNote] = useState<string | null>(null)
   const photoInput = useRef<HTMLInputElement>(null)
   const draft = state.state === 'DRAFT'
@@ -602,14 +604,16 @@ function Roster({
               <label className="tick">
                 <input
                   type="checkbox"
-                  checked={m.present}
+                  checked={ticking?.id === m.id ? ticking.present : m.present}
                   disabled={busy !== null}
                   aria-label={`${m.name} có mặt`}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const present = e.target.checked
+                    setTicking({ id: m.id, present })
                     void change('present', () =>
-                      api.send('PATCH', `/admin/members/${m.id}`, { present: e.target.checked }),
-                    )
-                  }
+                      api.send('PATCH', `/admin/members/${m.id}`, { present }),
+                    ).finally(() => setTicking(null))
+                  }}
                 />
               </label>
             )}
