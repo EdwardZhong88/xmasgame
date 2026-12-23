@@ -1,18 +1,65 @@
 # Quà này của ai?
 
-Trò chơi ghép cặp trao quà Giáng Sinh của Mindlab.ai: 18 người, 5 câu hỏi, 9 cặp.
+Trò chơi ghép cặp trao quà Giáng Sinh của Mindlab.ai. 18 người trả lời 5 câu hỏi hơi vô tri, rồi 9 cặp lần lượt bước ra từ hộp quà trên màn hình lớn.
 
-- `/` người chơi, `/admin` trang MC, `/stage` màn hình lớn
-- Chỉ email @athena.studio có trong danh sách sự kiện mới đăng nhập được, và chỉ bằng Google
+| Trang | Ai dùng |
+|---|---|
+| `/` | Người chơi, trên điện thoại |
+| `/admin` | MC, để riêng trên laptop |
+| `/stage` | Tivi hoặc máy chiếu, chỉ tài khoản MC mở được |
 
-## Triển khai lên Vercel
+Chỉ email @athena.studio có trong danh sách sự kiện mới vào được, và chỉ bằng đăng nhập Google.
 
-1. Import repo này vào Vercel, thêm các biến trong `.env.example`.
-2. Firebase → Authentication → Settings → Authorized domains: thêm tên miền Vercel.
-3. Mở `/admin` bằng email MC, nhập danh sách, gắn ảnh, đánh dấu có mặt, bốc 18 người, mở trả lời.
+## Chạy thử trên máy
 
-## Diễn tập trên máy
+Cần Node 22.18 trở lên.
 
-`npm install` rồi `npm run demo`. Dữ liệu giả, không cần Google.
+```
+npm install
+npm run demo
+```
 
-Danh sách và ảnh thật nằm trong `private/`, đã được loại khỏi Git.
+Bản diễn tập dùng 20 tên giả, không cần Google. Bấm nhãn **DIỄN TẬP** ở góc trái để nhập vai, tạo bài giả hoặc bắt đầu lại. Mở nhiều tab thì mỗi tab đóng một vai.
+
+## Triển khai
+
+- [Cấu hình Firebase và Vercel](docs/CAU-HINH-GOOGLE.md)
+- [Hướng dẫn MC một trang](docs/HUONG-DAN-MC.md)
+- [Báo cáo kiểm thử](docs/BAO-CAO-KIEM-THU.md)
+
+Lượt chơi mới thì đổi `EVENT_ID` sang mã khác rồi Redeploy. Lượt cũ giữ nguyên, không bị ghi đè.
+
+## Danh sách và ảnh thật
+
+Để trong `private/`. Thư mục này đã nằm trong `.gitignore`, đừng đưa lên GitHub. Tệp CSV theo mẫu [docs/mau-danh-sach.csv](docs/mau-danh-sach.csv).
+
+## Thay thân nhân vật
+
+Chép đè ảnh PNG 1024×1024 nền trong suốt vào `public/bodies/`, giữ đúng tên: `santa`, `elf`, `deer`, `snow`, `cookie`, `polar`. Muốn dựng lại bản tự vẽ thì chạy `npm run art`.
+
+## Lệnh
+
+| Lệnh | Việc |
+|---|---|
+| `npm run demo` | Bản diễn tập với dữ liệu giả |
+| `npm run lint`, `npm run typecheck`, `npm test` | Kiểm tra mã và test tự động |
+| `npm run build`, `npm start` | Bản production |
+| `npm run purge -- --event <mã>` | Xem trước rồi xóa dữ liệu cá nhân quá hạn |
+| `node scripts/smoke-demo.mjs` | Chạy trọn một lượt bằng trình duyệt trên bản diễn tập |
+| `node scripts/check-emulator.mjs` | Chạy trọn một lượt trên bản production với Firebase Emulator |
+
+## Cấu trúc
+
+- `lib/domain`: luật chơi thuần, gồm thuật toán ghép `match.mjs`
+- `lib/content`: câu hỏi và lời dẫn, chỉ ở phía server
+- `lib/store`: kho dữ liệu, một interface cho cả bộ nhớ (diễn tập) và Firestore (bản thật)
+- `lib/server`: quyền truy cập và nghiệp vụ
+- `lib/demo`, `*.demo.ts`: công cụ diễn tập, bị loại khỏi bản production lúc build
+- `components`, `styles`: giao diện
+- `art`: mã vẽ nhân vật và đạo cụ vải nỉ
+
+## Khác với PRD
+
+- Có thêm `POST /admin/present` để đánh dấu có mặt nhiều người một lúc, và `GET /api/cron/purge` cho lịch xóa hằng ngày.
+- Không đặt `FIREBASE_STORAGE_BUCKET` thì ảnh lưu trong Firestore, để chạy được trên gói Firebase miễn phí.
+- `overrides` trong `package.json` giữ `jose` ở bản 4. Bản 6 làm `firebase-admin` không khởi động được trên Vercel.

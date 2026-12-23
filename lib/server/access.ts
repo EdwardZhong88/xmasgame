@@ -1,6 +1,7 @@
 import type { AppContext, Principal } from './context.ts'
 import { paths, type EventDoc, type MemberDoc } from './docs.ts'
 import { AppError, notInvited, unauthenticated } from './errors.ts'
+import { isUntouched, seedTeam } from './seed-service.ts'
 import type { Members } from './snapshot.ts'
 
 export interface Viewer {
@@ -80,6 +81,10 @@ export async function resolveViewer(
   if (!event) {
     if (!principal.isAdmin) throw notInvited()
     event = await createEvent(ctx)
+  }
+  if (principal.isAdmin && ctx.team.length > 0 && isUntouched(event)) {
+    await seedTeam(ctx, ctx.team)
+    event = (await ctx.snapshot.event({ fresh: true })) ?? event
   }
   let members = await ctx.snapshot.members(event)
   let hit = findByEmail(members, principal.email)

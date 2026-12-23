@@ -1,5 +1,6 @@
 import { randomInt } from 'node:crypto'
 import type { Rand } from '../domain/match.mjs'
+import type { SeedMember } from '../seed/types.ts'
 import type { BlobStore, DocStore } from '../store/types.ts'
 import { readConfig, type AppConfig } from './config.ts'
 import { AppError } from './errors.ts'
@@ -23,17 +24,20 @@ export interface AppContext {
   blobs: BlobStore
   auth: TokenVerifier
   snapshot: Snapshot
+  /** Danh sách nạp sẵn cho sự kiện mới. Trống trong repo công khai và trong test. */
+  team: readonly SeedMember[]
   now: () => Date
   rand: Rand
 }
 
 export function createContext(
   parts: Pick<AppContext, 'config' | 'store' | 'blobs' | 'auth'> &
-    Partial<Pick<AppContext, 'now' | 'rand'>>,
+    Partial<Pick<AppContext, 'now' | 'rand' | 'team'>>,
 ): AppContext {
   return {
     now: () => new Date(),
     rand: randomInt,
+    team: [],
     ...parts,
     snapshot: new Snapshot(parts.store, parts.config.eventId),
   }
@@ -72,5 +76,10 @@ async function build(): Promise<AppContext> {
     })
   }
   const { createFirebaseParts } = await import('./firebase.ts')
-  return createContext({ config: result.config, ...createFirebaseParts(result.config, env) })
+  const { TEAM } = await import('../seed/team.ts')
+  return createContext({
+    config: result.config,
+    team: TEAM,
+    ...createFirebaseParts(result.config, env),
+  })
 }
