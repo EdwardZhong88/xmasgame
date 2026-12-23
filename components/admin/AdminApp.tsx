@@ -12,6 +12,7 @@ import type {
 } from '@/lib/domain/dto.ts'
 import { duplicateNames, nameKey, plainKey } from '@/lib/domain/names.ts'
 import { parseRosterText } from '@/lib/domain/roster.ts'
+import { ApiError } from '@/lib/client/api.ts'
 import { useAction, useLiveState } from '@/lib/client/hooks.ts'
 import { announce } from '@/lib/client/poller.ts'
 import { useSession } from '@/lib/client/session.tsx'
@@ -74,18 +75,38 @@ function Console() {
     }
   }, [api, revision, round])
 
+  const phase = state?.state
   const command = useCallback<Command>(
     async (path, body) => {
-      try {
-        const reply = await api.command<{ revision?: number }>(path, body)
-        if (reply.revision !== undefined) announce(reply.revision)
-        await refresh(reply.revision)
-      } catch (error) {
-        void refresh()
-        throw error
+      let payload = body
+      for (let attempt = 0; ; attempt++) {
+        try {
+          const reply = await api.command<{ revision?: number }>(path, payload)
+          if (reply.revision !== undefined) announce(reply.revision)
+          await refresh(reply.revision)
+          return
+        } catch (error) {
+          // Có người vừa đăng nhập hay nộp bài làm revision tăng, còn trạng thái vẫn vậy:
+          // lấy mốc mới rồi gửi lại. Server vẫn kiểm tra lại mọi điều kiện trong giao dịch.
+          const stale =
+            error instanceof ApiError &&
+            error.code === 'STATE_CHANGED' &&
+            typeof payload.expectedRevision === 'number'
+          if (stale && attempt < 4) {
+            const latest = await api
+              .get<StateDto>(`/state?view=stage&since=${Number(payload.expectedRevision) + 1}`)
+              .catch(() => null)
+            if (latest && latest.state === phase) {
+              payload = { ...payload, expectedRevision: latest.revision }
+              continue
+            }
+          }
+          void refresh()
+          throw error
+        }
       }
     },
-    [api, refresh],
+    [api, refresh, phase],
   )
 
   if (live.error)

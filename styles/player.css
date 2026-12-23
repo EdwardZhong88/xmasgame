@@ -54,6 +54,10 @@
   gap: 6%;
   margin-top: auto;
   padding-top: 20px;
+  --doll: min(52vw, 33vh, 280px);
+}
+
+.figures:has(.doll + .doll) {
   --doll: min(40vw, 27vh, 230px);
 }
 
