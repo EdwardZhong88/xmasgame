@@ -8,7 +8,7 @@ import { paths, type DraftDoc, type EventDoc, type MemberDoc, type SubmissionDoc
 import { AppError, conflict, invalid, stateChanged } from './errors.ts'
 
 const notPlaying = () =>
-  new AppError(403, 'NOT_SELECTED', 'Bạn chưa nằm trong 18 người của lượt này.')
+  new AppError(403, 'NOT_SELECTED', 'Bạn chưa nằm trong danh sách chơi của lượt này.')
 
 const alreadySubmitted = () =>
   conflict('ALREADY_SUBMITTED', 'Bài của bạn đã khóa nên không sửa được nữa.')
@@ -86,7 +86,7 @@ export interface Receipt {
 }
 
 /**
- * Nộp bài. Mỗi người đúng một bài, bộ đếm tăng đúng một lần, đủ 18 thì khóa lượt.
+ * Nộp bài. Mỗi người đúng một bài, bộ đếm tăng đúng một lần, đủ người thì khóa lượt.
  * Gửi lặp cùng nội dung nhận lại biên nhận cũ.
  */
 export async function submitAnswers(
@@ -128,7 +128,7 @@ export async function submitAnswers(
     const now = ctx.now()
     // Người từng bị đánh dấu vắng đã được đếm một lần, bài thật chỉ thay bài 0 điểm.
     const submittedCount = event.submittedCount + (submission ? 0 : 1)
-    const state = stateAfterSubmit(submittedCount)
+    const state = stateAfterSubmit(submittedCount, event.selectedIds.length)
     const doc: SubmissionDoc = {
       answers: encoded,
       questionVersion: event.questionVersion ?? '',

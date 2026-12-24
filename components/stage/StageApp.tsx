@@ -5,8 +5,9 @@ import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import QRCode from 'qrcode'
 import { Doll, Face } from '@/components/Doll.tsx'
 import { GiftBox } from '@/components/GiftBox.tsx'
-import { PAIRS, PLAYERS } from '@/lib/domain/constants.ts'
+import { groupsLabel, groupsOf } from '@/lib/domain/constants.ts'
 import type { RevealDto, StateDto } from '@/lib/domain/dto.ts'
+import { circleLine } from '@/lib/domain/names.ts'
 import { useLiveState, useReducedMotion, useWakeLock } from '@/lib/client/hooks.ts'
 import { useSession } from '@/lib/client/session.tsx'
 
@@ -18,6 +19,12 @@ const SOCKS = [
   [22, 76], [36, 79.5], [50, 81], [64, 79.5], [78, 76],
   [14, 92], [30, 95], [70, 95], [86, 92],
 ] as const
+
+/** Thứ tự giữ tất khi ít hơn 18 người: bỏ chiếc ở giữa hàng trước để cây vẫn cân. */
+const SOCK_ORDER = [0, 1, 2, 4, 5, 8, 6, 7, 9, 13, 10, 12, 15, 16, 14, 17, 3, 11]
+
+/** Số cột của lưới hộp và lưới kết quả, để hàng cuối không lẻ loi. */
+const columnsOf = (groups: number) => (groups === 9 ? 3 : groups > 6 ? 4 : groups > 4 ? 3 : 2)
 
 const two = (n: number) => String(n).padStart(2, '0')
 
@@ -109,15 +116,17 @@ function Board({ state, sound }: { state: StateDto; sound: boolean }) {
     )
   if (state.state === 'DRAFT' || state.state === 'OPEN' || state.state === 'READY')
     return <TreeLobby state={state} />
-  if (state.state === 'MATCHED') return <NineBoxes />
-  if (state.stageMode === 'grid') return <Grid reveals={state.reveals} />
+  const groups = groupsOf(state.playerCount)
+  if (state.state === 'MATCHED') return <ClosedBoxes groups={groups} />
+  if (state.stageMode === 'grid') return <Grid reveals={state.reveals} players={state.playerCount} />
   const reveal = state.reveals.find((r) => r.index === state.stageIndex) ?? state.reveals.at(-1)
-  if (!reveal) return <NineBoxes />
+  if (!reveal) return <ClosedBoxes groups={groups} />
   const fresh = reveal.index > first.count || state.replaySeq > first.replay
   return (
     <Scene
       key={`${reveal.index}:${state.replaySeq}`}
       reveal={reveal}
+      groups={groups}
       animate={fresh}
       sound={sound}
     />
@@ -126,6 +135,9 @@ function Board({ state, sound }: { state: StateDto; sound: boolean }) {
 
 function TreeLobby({ state }: { state: StateDto }) {
   const count = state.submittedCount ?? 0
+  const socks = SOCK_ORDER.slice(0, state.playerCount)
+    .sort((a, b) => a - b)
+    .flatMap((i) => SOCKS[i] ? [SOCKS[i]] : [])
   const url = state.joinUrl ?? ''
   const qr = useMemo(() => {
     if (!url) return null
@@ -138,7 +150,7 @@ function TreeLobby({ state }: { state: StateDto }) {
   const line = {
     DRAFT: 'Quét mã để vào phòng',
     OPEN: 'Trả lời 5 câu trên điện thoại nha!',
-    READY: 'Đủ 18 người rồi!',
+    READY: `Đủ ${state.playerCount} người rồi!`,
   }[state.state as 'DRAFT' | 'OPEN' | 'READY']
   return (
     <section className="stage-body lobby">
@@ -156,7 +168,7 @@ function TreeLobby({ state }: { state: StateDto }) {
       </div>
       <div className="lobby-tree">
         <img className="tree" src="/stage/tree.webp" alt="" />
-        {SOCKS.map(([x, y], i) => (
+        {socks.map(([x, y], i) => (
           <img
             key={i}
             className="sock"
@@ -169,7 +181,7 @@ function TreeLobby({ state }: { state: StateDto }) {
         {state.state !== 'DRAFT' && (
           <p className="lobby-count" role="status">
             <strong>
-              {count}/{PLAYERS}
+              {count}/{state.playerCount}
             </strong>{' '}
             người đã gửi
           </p>
@@ -179,10 +191,15 @@ function TreeLobby({ state }: { state: StateDto }) {
   )
 }
 
-function NineBoxes() {
+function ClosedBoxes({ groups }: { groups: number }) {
+  const columns = columnsOf(groups)
   return (
-    <section className="stage-body nine" aria-label="9 hộp quà chưa mở">
-      {Array.from({ length: PAIRS }, (_, i) => (
+    <section
+      className="stage-body nine"
+      aria-label={`${groups} hộp quà chưa mở`}
+      style={{ '--cols': columns, '--rows': Math.ceil(groups / columns) } as CSSProperties}
+    >
+      {Array.from({ length: groups }, (_, i) => (
         <div className="nine-box" key={i} data-next={i === 0}>
           <GiftBox index={i + 1} />
           <span className="nine-no">{i + 1}</span>
@@ -247,10 +264,12 @@ function Confetti({ seed }: { seed: number }) {
 
 function Scene({
   reveal,
+  groups,
   animate,
   sound,
 }: {
   reveal: RevealDto
+  groups: number
   animate: boolean
   sound: boolean
 }) {
@@ -264,9 +283,9 @@ function Scene({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   return (
-    <section className="stage-body pair" data-play={play}>
+    <section className="stage-body pair" data-play={play} data-trio={reveal.third !== null}>
       <p className="pair-count">
-        Cặp {two(reveal.index)}/{two(PAIRS)}
+        {reveal.third ? 'Nhóm ba' : 'Cặp'} {two(reveal.index)}/{two(groups)}
       </p>
       <div className="pair-show">
         <div className="pair-side pair-left">
@@ -279,6 +298,16 @@ function Scene({
           <span hidden />
           <Doll person={reveal.right} />
         </div>
+        {reveal.third && (
+          <>
+            <div className="pair-gift">
+              <GiftBox index={reveal.index + 1} />
+            </div>
+            <div className="pair-side pair-right">
+              <Doll person={reveal.third} />
+            </div>
+          </>
+        )}
       </div>
       <div className="pair-text">
         <h1
@@ -286,14 +315,22 @@ function Scene({
           data-long={Math.max(reveal.left.name.length, reveal.right.name.length) > 30}
         >
           <span>{reveal.left.name}</span>
-          <span className="pair-amp" aria-label="và">
-            &amp;
-          </span>
+          {!reveal.third && (
+            <span className="pair-amp" aria-label="và">
+              &amp;
+            </span>
+          )}
           <span>{reveal.right.name}</span>
+          {reveal.third && <span>{reveal.third.name}</span>}
         </h1>
+        {reveal.third && (
+          <p className="pair-circle">
+            {circleLine([reveal.left.name, reveal.right.name, reveal.third.name])}
+          </p>
+        )}
         {reveal.sharedChoice && (
           <p className="pair-shared">
-            Cả hai cùng chọn… <strong>{reveal.sharedChoice}</strong>
+            {reveal.third ? 'Cả ba' : 'Cả hai'} cùng chọn… <strong>{reveal.sharedChoice}</strong>
           </p>
         )}
         <p className="pair-line">{reveal.mcLine}</p>
@@ -304,11 +341,17 @@ function Scene({
   )
 }
 
-function Grid({ reveals }: { reveals: RevealDto[] }) {
+function Grid({ reveals, players }: { reveals: RevealDto[]; players: number }) {
+  const columns = columnsOf(reveals.length)
   return (
-    <section className="stage-body grid9" aria-label="Kết quả 9 cặp">
+    <section
+      className="stage-body grid9"
+      aria-label={`Kết quả ${groupsLabel(players)}`}
+      data-rows={Math.ceil(reveals.length / columns)}
+      style={{ '--cols': columns, '--rows': Math.ceil(reveals.length / columns) } as CSSProperties}
+    >
       {reveals.map((r) => (
-        <div className="grid-card fabric stitched" key={r.index}>
+        <div className="grid-card fabric stitched" key={r.index} data-trio={r.third !== null}>
           <span className="grid-no">{r.index}</span>
           <div>
             <Face person={r.left} />
@@ -318,6 +361,12 @@ function Grid({ reveals }: { reveals: RevealDto[] }) {
             <Face person={r.right} />
             <span>{r.right.name}</span>
           </div>
+          {r.third && (
+            <div>
+              <Face person={r.third} />
+              <span>{r.third.name}</span>
+            </div>
+          )}
         </div>
       ))}
     </section>

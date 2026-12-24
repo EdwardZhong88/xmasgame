@@ -10,6 +10,8 @@ export interface MatchRow {
 export interface MatchPair {
   left: string
   right: string
+  /** Chỉ có ở nhóm ba: left tặng right, right tặng third, third tặng left. */
+  third?: string
   score: number
 }
 
@@ -23,4 +25,3 @@ export interface MatchResult {
 export const ALGORITHM_VERSION: string
 export function shuffle<T>(input: readonly T[], rand?: Rand): T[]
 export function match(rows: readonly MatchRow[], rand?: Rand): MatchResult
-export function matchForTest(rows: readonly MatchRow[], rand?: Rand): MatchResult

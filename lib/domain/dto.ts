@@ -22,6 +22,8 @@ export interface RevealDto {
   index: number
   left: PersonDto
   right: PersonDto
+  /** Người thứ ba khi lẻ người: left tặng right, right tặng third, third tặng left. */
+  third: PersonDto | null
   sharedChoice: string | null
   mcLine: string
   perfect: boolean
@@ -47,6 +49,8 @@ export interface StateDto {
   revision: number
   isAdmin: boolean
   me: MeDto | null
+  /** Số suất của lượt này, tối đa 18. */
+  playerCount: number
   /** null khi người xem chưa được chọn vào lượt chơi. */
   submittedCount: number | null
   revealedCount: number | null
@@ -79,6 +83,7 @@ export interface RosterDto {
   state: EventState
   members: RosterMemberDto[]
   presentCount: number
+  playerCount: number
   selectedIds: string[]
   reserveIds: string[]
   /** Thời gian làm bài gộp chung, chỉ có sau khi đủ bài. Không nêu tên ai. */

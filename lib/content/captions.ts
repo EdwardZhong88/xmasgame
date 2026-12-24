@@ -32,6 +32,10 @@ export const CAPTIONS: Readonly<Record<CaptionCode, string>> = {
   Q5D: 'Cả phòng cười thật to để hai bạn có đoạn phát lại mang về nào!',
 }
 
+/** Dùng cho nhóm ba khi lẻ người, vì các câu kia đều nói về hai bạn. */
+export const TRIO_CAPTION =
+  'Nhóm ba duy nhất tối nay! Quà đi một vòng, ai cũng tặng một món và nhận một món.'
+
 /** Dùng khi hai người không trùng câu nào. */
 export const FALLBACK_CAPTION =
   'Một người mang bất ngờ, người kia cũng vậy. Mở quà xem hai bạn có trùng gu lần đầu không nhé!'

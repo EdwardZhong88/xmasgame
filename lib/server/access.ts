@@ -108,7 +108,7 @@ function findByEmail(members: Members, email: string): { id: string; member: Mem
   return null
 }
 
-/** Người đang nằm trong 18 suất của lượt này. */
+/** Người đang nằm trong các suất của lượt này. */
 export function isPlaying(viewer: Viewer): boolean {
   return (
     viewer.memberId !== null &&

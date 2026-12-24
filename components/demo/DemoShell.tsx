@@ -113,10 +113,10 @@ export default function DemoShell({
               ))}
             </select>
             <button type="button" onClick={() => void tool('fill', { keep: store.getSnapshot().email === personas.mc ? personas.players.find((p) => p.status === 'selected' && !p.submitted)?.email : store.getSnapshot().email })}>
-              Tạo 17 bài
+              Tạo bài, chừa người đang chơi
             </button>
             <button type="button" onClick={() => void tool('fill')}>
-              Tạo đủ 18 bài
+              Tạo đủ bài
             </button>
             <button type="button" onClick={() => void tool('fill', { same: true })}>
               Tất cả trùng

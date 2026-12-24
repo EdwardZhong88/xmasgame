@@ -1,6 +1,13 @@
-/** Luật chơi cố định của P0. Đổi các số này là đổi luật, không phải đổi cấu hình. */
+/** Số suất tối đa của một lượt. Danh sách ít hơn thì chơi với đúng số người đang có. */
 export const PLAYERS = 18
-export const PAIRS = 9
+export const MIN_PLAYERS = 4
+
+/** Số hộp quà. Lẻ người thì hộp cuối cùng gộp ba người, nên vẫn là một nửa làm tròn xuống. */
+export const groupsOf = (players: number) => Math.floor(players / 2)
+
+/** “9 cặp”, hoặc “7 cặp và 1 nhóm ba” khi lẻ người. */
+export const groupsLabel = (players: number) =>
+  players % 2 ? `${groupsOf(players) - 1} cặp và 1 nhóm ba` : `${groupsOf(players)} cặp`
 
 /** Miền email duy nhất được đăng nhập. So khớp chính xác, không chấp nhận miền phụ. */
 export const EMAIL_DOMAIN = 'athena.studio'

@@ -12,17 +12,18 @@
 ## Trước 10 phút
 
 1. Đánh dấu ai có mặt, hoặc **Chọn tất cả có mặt**.
-2. **Bốc 18 người.** Ai vắng vẫn giữ suất và tự động 0 điểm.
+2. **Bốc người chơi.** Ai vắng vẫn giữ suất và tự động 0 điểm. Muốn bỏ hẳn một người thì bấm **Xóa** cạnh tên trước khi bốc.
 3. Nhắc mọi người cầm theo món quà của mình.
 
 ## Lúc chơi
 
 1. Mở lời: “Tối nay mình tìm người trao quà bằng năm câu hỏi rất nghiêm túc, bắt đầu bằng chuyện ông già Noel kẹt xe ở đâu. Cứ chọn đáp án giống bạn nhất nha!”
 2. **Mở trả lời.** Mỗi người gửi bài là một chiếc tất trên cây sáng lên.
-3. Dừng ở 17/18: xem tên người còn thiếu trên `/admin`. Hỗ trợ họ đăng nhập lại, bấm **Vắng mặt** (0 điểm, vẫn có cặp), hoặc **Thay**.
-4. Đủ 18: **Ghép 9 cặp**, xác nhận một lần. Kết quả chốt luôn, không ghép lại.
+3. Còn thiếu người gửi: xem tên người còn thiếu trên `/admin`. Hỗ trợ họ đăng nhập lại, bấm **Vắng mặt** (0 điểm, vẫn có cặp), hoặc **Thay**.
+4. Đủ bài: **Ghép cặp**, xác nhận một lần. Kết quả chốt luôn, không ghép lại.
 5. **Mở cặp 1.** Đọc tên và câu dẫn, chờ hai bạn trao quà, chụp hình, rồi mới mở cặp tiếp theo.
-6. Sau cặp 9: **Xem đủ 9 cặp**. Kiểm tra ai cũng có quà rồi mới **Kết thúc sự kiện**.
+6. Nhóm ba (khi lẻ người): đọc câu “A tặng B, B tặng C, C tặng A” rồi ba bạn trao quà theo vòng.
+7. Sau hộp cuối: xem đủ các cặp. Kiểm tra ai cũng có quà rồi mới **Kết thúc sự kiện**.
 
 ## Khi có trục trặc
 

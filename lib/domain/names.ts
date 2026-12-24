@@ -46,3 +46,27 @@ export function plainKey(text: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]/g, '')
 }
+
+/**
+ * Tên gọi ngắn để đọc trong một nhóm: “Nguyễn Công Hoàng” ra “Hoàng”.
+ * Trùng tên gọi thì thêm chữ đệm, ví dụ “Anh Vũ” và “Xuân Vũ”.
+ */
+export function callNames(names: readonly string[]): string[] {
+  const words = names.map((n) => cleanName(n).split(' '))
+  return words.map((own, i) => {
+    for (let take = 1; take < own.length; take++) {
+      const short = own.slice(-take).join(' ')
+      const clash = words.some(
+        (other, j) => j !== i && nameKey(other.slice(-take).join(' ')) === nameKey(short),
+      )
+      if (!clash) return short
+    }
+    return own.join(' ')
+  })
+}
+
+/** “An tặng Bình, Bình tặng Chi, Chi tặng An.” */
+export function circleLine(names: readonly string[]): string {
+  const short = callNames(names)
+  return `${short.map((name, i) => `${name} tặng ${short[(i + 1) % short.length]}`).join(', ')}.`
+}

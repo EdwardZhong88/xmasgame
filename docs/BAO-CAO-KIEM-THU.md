@@ -1,6 +1,6 @@
 # Báo cáo kiểm thử
 
-Ngày 23/12/2026.
+Ngày 23/12/2026, bổ sung 24/12/2026.
 
 **Chưa thử:** đăng nhập bằng tài khoản Google thật trên tên miền triển khai, và một lượt đủ người với Firestore thật. Hai việc này cần tài khoản của ban tổ chức.
 
@@ -9,7 +9,7 @@ Ngày 23/12/2026.
 | Lệnh | Kết quả |
 |---|---|
 | `npm run lint`, `npm run typecheck` | Không lỗi |
-| `npm test` | 83/83 test đạt |
+| `npm test` | 88/88 test đạt |
 | `npm run build` | Thành công |
 | `node scripts/smoke-demo.mjs` | Trọn một lượt bằng trình duyệt trên bản diễn tập |
 | `node scripts/acceptance-demo.mjs` | 20/20 mục đạt trên bản diễn tập |
@@ -44,7 +44,8 @@ Ngày 23/12/2026.
 
 ## Khác với PRD, theo yêu cầu của ban tổ chức
 
-- **Người vắng tự động 0 điểm và vẫn giữ suất.** PRD bắt đủ 18 người có mặt mới được bốc. Nay chỉ cần danh sách có từ 18 người, ai vắng nhận bài `00000`. Đáp án 0 không trùng với ai, kể cả với người vắng khác. Tới muộn mà lượt chưa khóa thì vẫn trả lời được.
+- **Người vắng tự động 0 điểm và vẫn giữ suất.** PRD bắt đủ 18 người có mặt mới được bốc. Nay ai vắng nhận bài `00000`. Đáp án 0 không trùng với ai, kể cả với người vắng khác. Tới muộn mà lượt chưa khóa thì vẫn trả lời được.
+- **Chơi được với số người bất kỳ từ 4 đến 18.** Lẻ người thì có đúng một nhóm ba trao quà vòng tròn. Thuật toán vẫn tối ưu tổng cả phòng và bốc đều, khớp vét cạn từ 4 đến 9 người. Lượt 17 người đã chạy trọn bằng trình duyệt và trên Firebase Emulator.
 - **Nút “Chơi lại từ đầu”.** PRD không cho xóa cả lượt trong lúc chơi. Nay MC xóa được bài nộp và kết quả sau hai lần bấm, danh sách và ảnh giữ nguyên.
 - **Danh sách và ảnh nạp sẵn** khi MC mở `/admin` lần đầu với sự kiện còn trống.
 

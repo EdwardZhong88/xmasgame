@@ -1,5 +1,3 @@
-import { PAIRS, PLAYERS } from './constants.ts'
-
 export const EVENT_STATES = [
   'DRAFT',
   'OPEN',
@@ -52,12 +50,12 @@ export function can(action: Action, state: EventState): boolean {
   return ALLOWED[action].includes(state)
 }
 
-export function stateAfterSubmit(submittedCount: number): EventState {
-  return submittedCount >= PLAYERS ? 'READY' : 'OPEN'
+export function stateAfterSubmit(submittedCount: number, players: number): EventState {
+  return submittedCount >= players ? 'READY' : 'OPEN'
 }
 
-export function stateAfterReveal(revealedCount: number): EventState {
-  return revealedCount >= PAIRS ? 'FINISHED' : 'REVEALING'
+export function stateAfterReveal(revealedCount: number, groups: number): EventState {
+  return revealedCount >= groups ? 'FINISHED' : 'REVEALING'
 }
 
 /** Kết quả ghép đã tồn tại kể từ MATCHED trở đi. */

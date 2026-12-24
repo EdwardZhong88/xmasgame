@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { assignCaptions, sharedCodes } from '../lib/domain/captions.ts'
-import { match, matchForTest, shuffle, type MatchRow } from '../lib/domain/match.mjs'
+import { match, shuffle, type MatchRow } from '../lib/domain/match.mjs'
 import { verifyResult } from '../lib/server/round-service.ts'
 import { CAPTIONS } from '../lib/content/captions.ts'
 import { QUESTIONS } from '../lib/content/questions.ts'
@@ -9,16 +9,28 @@ import { seededRand } from './helpers/world.ts'
 const rowsOf = (answers: string[]): MatchRow[] =>
   answers.map((a, i) => ({ id: `p${i}`, answers: a }))
 
-/** Vét cạn mọi cách chia cặp: trả tổng cao nhất và số cách đạt được. */
+const link = (a: MatchRow, b: MatchRow) => sharedCodes(a.answers, b.answers).length
+
+/** Vét cạn mọi cách chia, lẻ người thì có đúng một nhóm ba: trả tổng cao nhất và số cách. */
 function bruteForce(rows: readonly MatchRow[]): { score: number; ways: number } {
   if (rows.length === 0) return { score: 0, ways: 1 }
+  if (rows.length === 1) return { score: -1, ways: 0 }
   const [first, ...rest] = rows as [MatchRow, ...MatchRow[]]
   let best = { score: -1, ways: 0 }
-  rest.forEach((other, i) => {
-    const child = bruteForce(rest.filter((_, j) => j !== i))
-    const score = child.score + sharedCodes(first.answers, other.answers).length
+  const consider = (gain: number, left: MatchRow[]) => {
+    const child = bruteForce(left)
+    if (child.ways === 0) return
+    const score = child.score + gain
     if (score > best.score) best = { score, ways: child.ways }
     else if (score === best.score) best = { score, ways: best.ways + child.ways }
+  }
+  rest.forEach((b, i) => {
+    const others = rest.filter((_, j) => j !== i)
+    consider(link(first, b), others)
+    if (rows.length % 2)
+      rest.slice(i + 1).forEach((c) =>
+        consider(link(first, b) + link(b, c) + link(c, first), others.filter((x) => x !== c)),
+      )
   })
   return best
 }
@@ -55,15 +67,15 @@ describe('ghép cặp tối ưu', () => {
   })
 
   it('A14: ví dụ mục 08 đạt 6 thay vì 4 như cách chọn cặp cao nhất trước', () => {
-    const result = matchForTest(rowsOf(['AAAAA', 'AAAAB', 'AABBA', 'BBAAB']))
+    const result = match(rowsOf(['AAAAA', 'AAAAB', 'AABBA', 'BBAAB']))
     expect(result.score).toBe(6)
   })
 
-  it('A14: khớp vét cạn về tổng điểm và số cách trên 4, 6, 8 người', () => {
-    for (const n of [4, 6, 8]) {
+  it('A14: khớp vét cạn về tổng điểm và số cách trên 4 đến 9 người, cả chẵn lẫn lẻ', () => {
+    for (const n of [4, 5, 6, 7, 8, 9]) {
       for (let seed = 1; seed <= 60; seed++) {
         const rows = randomRows(n, seed * 100 + n)
-        const { score, ways } = matchForTest(rows, seededRand(seed))
+        const { score, ways } = match(rows, seededRand(seed))
         expect({ n, seed, score, ways }).toEqual({ n, seed, ...bruteForce(rows) })
       }
     }
@@ -75,7 +87,7 @@ describe('ghép cặp tối ưu', () => {
     const seen = new Map<string, number>()
     const rounds = 15_000
     for (let i = 0; i < rounds; i++) {
-      const key = matchForTest(rows, rand)
+      const key = match(rows, rand)
         .pairs.map((p) => [p.left, p.right].sort().join('-'))
         .sort()
         .join('|')
@@ -86,9 +98,38 @@ describe('ghép cặp tối ưu', () => {
     for (const count of seen.values()) expect(Math.abs(count - rounds / 15)).toBeLessThan(130)
   })
 
-  it('từ chối mọi lượt không đủ đúng 18 người hoặc đáp án lạ', () => {
+  it('17 người: 7 cặp và đúng một nhóm ba, không sót hay trùng ai', () => {
+    const same = match(rowsOf(Array(17).fill('AAAAA')))
+    // C(17,3) cách chọn nhóm ba, nhân 13!! cách chia 14 người còn lại thành cặp.
+    expect(same.ways).toBe(680 * 135_135)
+    expect(same.score).toBe(7 * 5 + 15)
+    for (let seed = 1; seed <= 25; seed++) {
+      const rows = randomRows(17, seed)
+      const result = match(rows, seededRand(seed))
+      expect(result.pairs).toHaveLength(8)
+      expect(result.pairs.filter((p) => p.third)).toHaveLength(1)
+      expect(() => verifyResult(result, rows)).not.toThrow()
+    }
+  })
+
+  it('5 người bốc đều giữa mọi cách tối ưu', () => {
+    const rand = seededRand(11)
+    const seen = new Map<string, number>()
+    for (let i = 0; i < 10_000; i++) {
+      const key = match(rowsOf(Array(5).fill('AAAAA')), rand)
+        .pairs.map((p) => [p.left, p.right, p.third ?? ''].sort().join('-'))
+        .sort()
+        .join('|')
+      seen.set(key, (seen.get(key) ?? 0) + 1)
+    }
+    expect(seen.size).toBe(10)
+    for (const count of seen.values()) expect(Math.abs(count - 1000)).toBeLessThan(130)
+  })
+
+  it('từ chối lượt dưới 4, trên 18 người hoặc đáp án lạ', () => {
     const good = Array(18).fill('ABCDA') as string[]
-    expect(() => match(rowsOf(good.slice(1)))).toThrow('INVALID_ROUND')
+    expect(() => match(rowsOf(good.slice(15)))).toThrow('INVALID_ROUND')
+    expect(() => match(rowsOf([...good, 'ABCDA']))).toThrow('INVALID_ROUND')
     expect(() => match(rowsOf([...good, 'ABCDA', 'ABCDA']))).toThrow('INVALID_ROUND')
     expect(() => match(rowsOf([...good.slice(1), 'ABCDE']))).toThrow('INVALID_ROUND')
     expect(() => match(rowsOf([...good.slice(1), 'ABCD']))).toThrow('INVALID_ROUND')

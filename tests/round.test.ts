@@ -7,32 +7,34 @@ const resultOf = (world: World) =>
   world.ctx.store.get<ResultDoc>(paths(world.ctx.config.eventId).result)
 
 describe('bốc người và mở lượt', () => {
-  it('A04: 17 người thì chặn, 18 lấy hết, 21 còn 3 dự bị không trùng', async () => {
+  it('A04: dưới 4 người thì chặn, 17 và 18 lấy hết, 21 còn 3 dự bị không trùng', async () => {
     const short = createWorld()
-    await short.invite(17)
+    await short.invite(3)
     const blocked = await short.command('/admin/draw')
     expect(blocked.status).toBe(422)
-    expect(blocked.body).toMatchObject({ error: { details: { present: 17, missing: 1 } } })
+    expect(blocked.body).toMatchObject({ error: { code: 'NOT_ENOUGH_PLAYERS' } })
     expect((await short.command('/admin/open')).status).toBe(422)
 
     for (const [n, reserves] of [
+      [17, 0],
       [18, 0],
       [21, 3],
     ] as const) {
+      const seats = Math.min(n, 18)
       const world = createWorld()
       await world.invite(n)
       expect((await world.command('/admin/draw')).status).toBe(200)
       const { selectedIds, reserveIds, members } = await world.roster()
-      expect(selectedIds).toHaveLength(18)
+      expect(selectedIds).toHaveLength(seats)
       expect(reserveIds).toHaveLength(reserves)
       expect(new Set([...selectedIds, ...reserveIds]).size).toBe(n)
       const bodies = Object.groupBy(
         members.filter((m) => m.status === 'selected'),
         (m) => m.bodyKey,
       )
-      expect(Object.values(bodies).map((g) => g?.length)).toEqual([3, 3, 3, 3, 3, 3])
+      expect(Object.values(bodies).every((g) => (g?.length ?? 0) <= 3)).toBe(true)
       expect(members.filter((m) => m.slot).map((m) => m.slot).sort((a, b) => Number(a) - Number(b))).toEqual(
-        Array.from({ length: 18 }, (_, i) => i + 1),
+        Array.from({ length: seats }, (_, i) => i + 1),
       )
     }
   })
@@ -170,7 +172,7 @@ describe('ghép và mở hộp', () => {
     for (const e of await world.selected()) await world.submit(e, 'AAAAA')
     const res = await world.command('/admin/match')
     expect(res.body).toEqual({ state: 'MATCHED', revision: expect.any(Number), pairCount: 9 })
-    expect(await resultOf(world)).toMatchObject({ score: 45, ways: 34_459_425, algorithm: 'v1' })
+    expect(await resultOf(world)).toMatchObject({ score: 45, ways: 34_459_425, algorithm: 'v2' })
   })
 
   it('A12 qua API: cặp 0 điểm dùng câu dẫn dự phòng', async () => {

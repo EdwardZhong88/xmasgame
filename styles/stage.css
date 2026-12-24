@@ -155,13 +155,14 @@
   color: var(--gold);
 }
 
-/* 9 hộp đóng */
+/* Các hộp đóng: 9 hộp xếp 3×3, 8 hộp xếp 4×2 */
 .nine {
+  --size: calc(var(--u) * 49 / var(--rows));
   display: grid;
-  grid-template-columns: repeat(3, calc(var(--u) * 17));
-  grid-template-rows: repeat(3, 1fr);
+  grid-template-columns: repeat(var(--cols), min(var(--size), calc(var(--u) * 19)));
+  grid-template-rows: repeat(var(--rows), 1fr);
   justify-content: center;
-  column-gap: calc(var(--u) * 7);
+  column-gap: calc(var(--u) * (17 - 3 * var(--cols)));
   padding-bottom: calc(var(--u) * 1.5);
 }
 
@@ -169,7 +170,7 @@
   position: relative;
   display: grid;
   place-items: center;
-  --box: calc(var(--u) * 16.4);
+  --box: min(var(--size), calc(var(--u) * 19));
 }
 
 .nine-no {
@@ -265,6 +266,29 @@
 
 .pair-names span:last-child {
   text-align: left;
+}
+
+/* Nhóm ba: ba người một hàng, tên nằm ngay dưới từng người. */
+.pair[data-trio='true'] .pair-names {
+  grid-template-columns: repeat(3, 1fr);
+  max-width: calc(var(--u) * 92);
+  font-size: max(calc(var(--u) * 2.95), 24px);
+  text-align: center;
+}
+
+.pair[data-trio='true'] .pair-names span {
+  text-align: center;
+}
+
+.pair[data-trio='true'] .pair-gift {
+  --box: calc(var(--u) * 8);
+}
+
+.pair-circle {
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: calc(var(--u) * 2.3);
+  color: var(--gold);
 }
 
 .pair-amp {
@@ -371,11 +395,11 @@
   }
 }
 
-/* Lưới 9 cặp */
+/* Lưới kết quả */
 .grid9 {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  grid-template-rows: repeat(3, 1fr);
+  grid-template-columns: repeat(var(--cols), 1fr);
+  grid-template-rows: repeat(var(--rows), 1fr);
   gap: calc(var(--u) * 1.4);
   padding: calc(var(--u) * 1) calc(var(--u) * 3) calc(var(--u) * 2.4);
 }
@@ -403,6 +427,23 @@
   font-weight: 700;
   font-size: calc(var(--u) * 1.65);
   line-height: 1.12;
+}
+
+.grid9[data-rows='2'] .grid-card {
+  --face: calc(var(--u) * 8.8);
+}
+
+/* Nhóm ba xếp hai người trên, một người dưới để mặt vẫn đủ lớn. */
+.grid9[data-rows='2'] .grid-card[data-trio='true'] {
+  --face: calc(var(--u) * 6.6);
+}
+
+.grid-card[data-trio='true'] > div {
+  font-size: calc(var(--u) * 1.45);
+}
+
+.grid-card[data-trio='true'] > div:last-child {
+  grid-column: 1 / -1;
 }
 
 .grid-no {

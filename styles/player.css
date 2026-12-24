@@ -422,6 +422,15 @@
   --doll: min(40vw, 190px);
 }
 
+.mypair-from {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 12px;
+  text-align: left;
+}
+
 .latest {
   margin-top: 22px !important;
 }
@@ -437,10 +446,7 @@
 }
 
 .latest-names {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 0 8px;
+  text-wrap: balance;
   margin-top: 8px;
   font-family: var(--display);
   font-weight: 700;
@@ -542,7 +548,6 @@
 }
 
 .pair-no {
-  grid-row: 1 / span 2;
   font-family: var(--display);
   font-weight: 800;
   font-size: 26px;

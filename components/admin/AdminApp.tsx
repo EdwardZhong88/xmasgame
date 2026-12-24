@@ -2,15 +2,16 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Face } from '@/components/Doll.tsx'
-import { PAIRS, PLAYERS } from '@/lib/domain/constants.ts'
+import { groupsLabel, groupsOf, MIN_PLAYERS } from '@/lib/domain/constants.ts'
 import type {
   CheckedRowDto,
   ImportDto,
+  RevealDto,
   RosterDto,
   RosterMemberDto,
   StateDto,
 } from '@/lib/domain/dto.ts'
-import { duplicateNames, nameKey, plainKey } from '@/lib/domain/names.ts'
+import { circleLine, duplicateNames, nameKey, plainKey } from '@/lib/domain/names.ts'
 import { parseRosterText } from '@/lib/domain/roster.ts'
 import { ApiError } from '@/lib/client/api.ts'
 import { useAction, useLiveState } from '@/lib/client/hooks.ts'
@@ -21,10 +22,10 @@ import { PhotoEditor, prepareHead } from './PhotoEditor.tsx'
 const STATE_LABEL: Record<StateDto['state'], string> = {
   DRAFT: 'Chuẩn bị',
   OPEN: 'Đang trả lời',
-  READY: 'Đủ 18 bài',
+  READY: 'Đủ bài',
   MATCHED: 'Đã ghép, chờ mở hộp',
   REVEALING: 'Đang mở hộp',
-  FINISHED: 'Đã mở đủ 9 cặp',
+  FINISHED: 'Đã mở hết hộp',
   CLOSED: 'Đã kết thúc',
 }
 
@@ -48,6 +49,13 @@ export function AdminApp() {
     )
   return <Console />
 }
+
+const peopleIn = (r: RevealDto) => (r.third ? [r.left, r.right, r.third] : [r.left, r.right])
+
+const namesOf = (r: RevealDto) =>
+  peopleIn(r)
+    .map((p) => p.name)
+    .join(r.third ? ', ' : ' và ')
 
 type Command = (path: string, body: Record<string, unknown>) => Promise<void>
 
@@ -170,9 +178,12 @@ function Control({
   const act = (name: string, path: string, body: Record<string, unknown> = {}) =>
     void run(name, () => command(path, body)).then(() => setAsking(null))
 
-  const missing = PLAYERS - roster.members.length
-  const away = Math.max(0, PLAYERS - roster.presentCount)
-  const drawn = roster.selectedIds.length === PLAYERS
+  const players = roster.playerCount
+  const groups = groupsOf(players)
+  const label = groupsLabel(players)
+  const tooFew = players < MIN_PLAYERS || roster.presentCount === 0
+  const away = Math.max(0, players - roster.presentCount)
+  const drawn = roster.selectedIds.length > 0
   const byId = new Map(roster.members.map((m) => [m.id, m]))
   const pending = roster.selectedIds.map((id) => byId.get(id)).filter((m) => m && !m.submitted)
   const revealed = state.revealedCount ?? 0
@@ -189,27 +200,36 @@ function Control({
 
       {state.state === 'DRAFT' && (
         <>
-          <h2>Bốc 18 người chơi</h2>
+          <h2>Bốc {players} người chơi</h2>
           <p className="big-line">
-            Có mặt {roster.presentCount} · Cần {PLAYERS} · Dự bị{' '}
-            {drawn ? roster.reserveIds.length : Math.max(0, roster.presentCount - PLAYERS)}
+            Có mặt {roster.presentCount} · Suất chơi {players} · Dự bị{' '}
+            {drawn ? roster.reserveIds.length : Math.max(0, roster.presentCount - players)}
           </p>
-          {missing > 0 && <p className="warn">Danh sách còn thiếu {missing} người.</p>}
-          {missing <= 0 && away > 0 && (
+          {tooFew && (
+            <p className="warn">
+              Cần ít nhất {MIN_PLAYERS} người trong danh sách và một người có mặt.
+            </p>
+          )}
+          {!tooFew && players % 2 === 1 && (
+            <p>
+              Lẻ người nên sẽ có <strong>{label}</strong>. Nhóm ba trao quà vòng tròn, ai cũng có quà.
+            </p>
+          )}
+          {!tooFew && away > 0 && (
             <p className="warn">{away} người vắng vẫn giữ suất, tự động 0 điểm khi mở trả lời.</p>
           )}
           <button
             type="button"
             className={`btn btn-wide ${drawn ? 'btn-wool' : ''}`}
-            disabled={missing > 0 || busy !== null}
+            disabled={tooFew || busy !== null}
             onClick={() => act('draw', '/admin/draw', { expectedRevision })}
           >
-            {drawn ? 'Bốc lại' : 'Bốc 18 người'}
+            {drawn ? 'Bốc lại' : `Bốc ${players} người`}
           </button>
           {drawn && (
             <>
               <p>
-                Đã bốc xong {PLAYERS} người
+                Đã bốc xong {players} người
                 {roster.reserveIds.length > 0 &&
                   `. Dự bị: ${roster.reserveIds.map((id) => byId.get(id)?.name).join(', ')}`}
                 .
@@ -230,7 +250,7 @@ function Control({
       {state.state === 'OPEN' && (
         <>
           <h2>
-            {state.submittedCount}/{PLAYERS} người đã gửi
+            {state.submittedCount}/{players} người đã gửi
           </h2>
           <p>Chưa gửi:</p>
           <ul className="pending">
@@ -283,14 +303,14 @@ function Control({
             </button>
           )}
           <button type="button" className="btn btn-wide" disabled>
-            Ghép {PAIRS} cặp (chờ đủ {PLAYERS} bài)
+            Ghép {label} (chờ đủ {players} bài)
           </button>
         </>
       )}
 
       {state.state === 'READY' && (
         <>
-          <h2>Đủ {PLAYERS} bài rồi!</h2>
+          <h2>Đủ {players} bài rồi!</h2>
           {asking === 'match' ? (
             <>
               <p>Ghép xong là chốt kết quả, không ghép lại được.</p>
@@ -308,7 +328,7 @@ function Control({
             </>
           ) : (
             <button type="button" className="btn btn-red btn-wide" onClick={() => setAsking('match')}>
-              Ghép {PAIRS} cặp
+              Ghép {label}
             </button>
           )}
         </>
@@ -317,18 +337,27 @@ function Control({
       {(opening || state.state === 'FINISHED') && (
         <>
           <h2>
-            Đã mở {revealed}/{PAIRS} hộp
+            Đã mở {revealed}/{groups} hộp
           </h2>
           {current && (
             <div className="script">
-              <p className="script-no">Cặp {current.index}</p>
-              <p className="script-names">
-                {current.left.name} và {current.right.name}
+              <p className="script-no">
+                {current.third ? 'Nhóm ba' : 'Cặp'} {current.index}
               </p>
-              {current.sharedChoice && <p>Cả hai cùng chọn… {current.sharedChoice}</p>}
+              <p className="script-names">{namesOf(current)}</p>
+              {current.third && (
+                <p>
+                  {circleLine([current.left.name, current.right.name, current.third.name])}
+                </p>
+              )}
+              {current.sharedChoice && (
+                <p>
+                  {current.third ? 'Cả ba' : 'Cả hai'} cùng chọn… {current.sharedChoice}
+                </p>
+              )}
               <p className="script-line">{current.mcLine}</p>
               {current.perfect && <p className="warn">Chung sóng cả 5 câu!</p>}
-              {[current.left, current.right]
+              {peopleIn(current)
                 .filter((p) => byId.get(p.id)?.absent)
                 .map((p) => (
                   <p key={p.id} className="warn">
@@ -354,7 +383,7 @@ function Control({
               disabled={busy !== null}
               onClick={() => act('grid', '/admin/stage', { mode: 'grid' })}
             >
-              Xem đủ {PAIRS} cặp
+              Xem đủ {label}
             </button>
           )}
           {current && (
@@ -375,7 +404,7 @@ function Control({
                   key={r.index}
                   type="button"
                   disabled={busy !== null}
-                  title={`${r.left.name} và ${r.right.name}`}
+                  title={namesOf(r)}
                   onClick={() => act('replay', '/admin/stage', { mode: 'replay', index: r.index })}
                 >
                   {r.index}
@@ -439,7 +468,7 @@ function Control({
           <ol className="closed-list">
             {state.reveals.map((r) => (
               <li key={r.index}>
-                {r.index}. {r.left.name} và {r.right.name}
+                {r.index}. {namesOf(r)}
               </li>
             ))}
           </ol>
@@ -528,6 +557,7 @@ function Roster({
   // Đổi dấu ngay khi chạm, rồi chờ server xác nhận.
   const [ticking, setTicking] = useState<{ id: string; present: boolean } | null>(null)
   const [note, setNote] = useState<string | null>(null)
+  const [removing, setRemoving] = useState<string | null>(null)
   const photoInput = useRef<HTMLInputElement>(null)
   const draft = state.state === 'DRAFT'
   const canPhoto = draft || state.state === 'OPEN' || state.state === 'READY'
@@ -681,20 +711,31 @@ function Roster({
                   >
                     Sửa tên
                   </button>
-                  <button
-                    type="button"
-                    className="link-btn"
-                    onClick={() => {
-                      if (window.confirm(`Xóa ${m.name} khỏi danh sách?`))
-                        void change('delete', () =>
-                          api.send('DELETE', `/admin/members/${m.id}`, {
-                            expectedRevision: state.revision,
-                          }),
-                        )
-                    }}
-                  >
-                    Xóa
-                  </button>
+                  {removing === m.id ? (
+                    <>
+                      <button
+                        type="button"
+                        className="link-btn warn"
+                        disabled={busy !== null}
+                        onClick={() =>
+                          void change('delete', () =>
+                            api.send('DELETE', `/admin/members/${m.id}`, {
+                              expectedRevision: state.revision,
+                            }),
+                          ).then(() => setRemoving(null))
+                        }
+                      >
+                        Xóa hẳn
+                      </button>
+                      <button type="button" className="link-btn" onClick={() => setRemoving(null)}>
+                        Thôi
+                      </button>
+                    </>
+                  ) : (
+                    <button type="button" className="link-btn" onClick={() => setRemoving(m.id)}>
+                      Xóa
+                    </button>
+                  )}
                 </>
               )}
             </span>

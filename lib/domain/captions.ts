@@ -4,11 +4,13 @@ import type { Rand } from './match.mjs'
 /** Mã lời dẫn, ví dụ Q2B. */
 export type CaptionCode = `${QuestionId}${OptionId}`
 
-/** Các câu hai người cùng chọn, dưới dạng mã lời dẫn. */
-export function sharedCodes(a: string, b: string): CaptionCode[] {
+/** Các câu mà mọi người trong nhóm cùng chọn, dưới dạng mã lời dẫn. */
+export function sharedCodes(first: string, ...others: string[]): CaptionCode[] {
   const codes: CaptionCode[] = []
   QUESTION_IDS.forEach((q, i) => {
-    if (a[i] !== undefined && a[i] !== '0' && a[i] === b[i]) codes.push(`${q}${a[i] as OptionId}`)
+    const option = first[i]
+    if (option !== undefined && option !== '0' && others.every((o) => o[i] === option))
+      codes.push(`${q}${option as OptionId}`)
   })
   return codes
 }
@@ -18,13 +20,17 @@ export function sharedCodes(a: string, b: string): CaptionCode[] {
  * rồi đến lời ít dùng nhất, hòa thì bốc ngẫu nhiên. Cặp không trùng câu nào nhận null.
  */
 export function assignCaptions(
-  pairs: readonly { left: string; right: string }[],
+  pairs: readonly { left: string; right: string; third?: string | null }[],
   answersById: ReadonlyMap<string, string>,
   rand: Rand,
 ): (CaptionCode | null)[] {
   const used = new Map<CaptionCode, number>()
-  return pairs.map(({ left, right }) => {
-    const codes = sharedCodes(answersById.get(left) ?? '', answersById.get(right) ?? '')
+  return pairs.map(({ left, right, third }) => {
+    const members = third ? [right, third] : [right]
+    const codes = sharedCodes(
+      answersById.get(left) ?? '',
+      ...members.map((id) => answersById.get(id) ?? ''),
+    )
     if (codes.length === 0) return null
     const least = Math.min(...codes.map((c) => used.get(c) ?? 0))
     const pool = codes.filter((c) => (used.get(c) ?? 0) === least)

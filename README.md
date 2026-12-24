@@ -1,6 +1,6 @@
 # Quà này của ai?
 
-Trò chơi ghép cặp trao quà Giáng Sinh của Mindlab.ai. 18 người trả lời 5 câu hỏi hơi vô tri, rồi 9 cặp lần lượt bước ra từ hộp quà trên màn hình lớn.
+Trò chơi ghép cặp trao quà Giáng Sinh của Mindlab.ai. Tối đa 18 người trả lời 5 câu hỏi hơi vô tri, rồi từng cặp bước ra từ hộp quà trên màn hình lớn. Lẻ người thì có một nhóm ba trao quà vòng tròn.
 
 | Trang | Ai dùng |
 |---|---|
@@ -60,6 +60,8 @@ Chép đè ảnh PNG 1024×1024 nền trong suốt vào `public/bodies/`, giữ 
 
 ## Khác với PRD
 
+- Chơi được từ 4 đến 18 người. Lẻ người thì có đúng một nhóm ba: A tặng B, B tặng C, C tặng A.
+- Người vắng tự động 0 điểm, và MC chơi lại từ đầu được. Chi tiết trong báo cáo kiểm thử.
 - Có thêm `POST /admin/present` để đánh dấu có mặt nhiều người một lúc, và `GET /api/cron/purge` cho lịch xóa hằng ngày.
 - Không đặt `FIREBASE_STORAGE_BUCKET` thì ảnh lưu trong Firestore, để chạy được trên gói Firebase miễn phí.
 - `overrides` trong `package.json` giữ `jose` ở bản 4. Bản 6 làm `firebase-admin` không khởi động được trên Vercel.

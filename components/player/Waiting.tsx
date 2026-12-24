@@ -2,8 +2,8 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { PAIRS, PLAYERS } from '@/lib/domain/constants.ts'
-import type { MeDto, RevealDto, StateDto } from '@/lib/domain/dto.ts'
+import { groupsLabel, groupsOf } from '@/lib/domain/constants.ts'
+import type { MeDto, PersonDto, RevealDto, StateDto } from '@/lib/domain/dto.ts'
 import type { Live } from '@/lib/client/hooks.ts'
 import { Doll, Face } from '@/components/Doll.tsx'
 import { GiftBox } from '@/components/GiftBox.tsx'
@@ -54,7 +54,7 @@ export function Lobby({
 
 export function Submitted({ me, live, state }: { me: MeDto; live: Live<StateDto>; state: StateDto }) {
   const count = state.submittedCount ?? 0
-  const all = count >= PLAYERS
+  const all = count >= state.playerCount
   return (
     <Scene
       sky={<h1 className="headline">Quà đã lên xe tuần lộc!</h1>}
@@ -62,12 +62,12 @@ export function Submitted({ me, live, state }: { me: MeDto; live: Live<StateDto>
     >
       <p className="count" role="status">
         <strong>
-          {count}/{PLAYERS}
+          {count}/{state.playerCount}
         </strong>{' '}
         người đã gửi
       </p>
       <div className="sock-row" aria-hidden>
-        {Array.from({ length: PLAYERS }, (_, i) => (
+        {Array.from({ length: state.playerCount }, (_, i) => (
           <img key={i} src="/stage/stocking.webp" alt="" data-on={i < count} />
         ))}
       </div>
@@ -79,8 +79,19 @@ export function Submitted({ me, live, state }: { me: MeDto; live: Live<StateDto>
   )
 }
 
-const mine = (r: RevealDto, me: MeDto) => r.left.id === me.id || r.right.id === me.id
-const partnerOf = (r: RevealDto, me: MeDto) => (r.left.id === me.id ? r.right : r.left)
+const peopleOf = (r: RevealDto): PersonDto[] =>
+  r.third ? [r.left, r.right, r.third] : [r.left, r.right]
+
+const mine = (r: RevealDto, me: MeDto) => peopleOf(r).some((p) => p.id === me.id)
+
+/** Người mình tặng và người tặng mình. Ở một cặp thì là cùng một người. */
+function partnersOf(r: RevealDto, me: MeDto): { to: PersonDto; from: PersonDto } {
+  const people = peopleOf(r)
+  const at = people.findIndex((p) => p.id === me.id)
+  const to = people[(at + 1) % people.length] ?? r.right
+  const from = people[(at + people.length - 1) % people.length] ?? r.left
+  return { to, from }
+}
 
 /** Hộp rung rồi bật nắp, dài bằng đúng nhịp trên màn hình lớn để điện thoại không lộ trước. */
 function Unwrap({ index }: { index: number }) {
@@ -92,7 +103,7 @@ function Unwrap({ index }: { index: number }) {
 }
 
 function MyPair({ reveal, me, fresh }: { reveal: RevealDto; me: MeDto; fresh: boolean }) {
-  const partner = partnerOf(reveal, me)
+  const { to, from } = partnersOf(reveal, me)
   useEffect(() => {
     if (!fresh || typeof navigator.vibrate !== 'function') return
     const timer = setTimeout(() => navigator.vibrate([90, 70, 160]), 1000)
@@ -102,12 +113,20 @@ function MyPair({ reveal, me, fresh }: { reveal: RevealDto; me: MeDto; fresh: bo
     <section className="mypair" data-fresh={fresh}>
       {fresh && <Unwrap index={reveal.index} />}
       <div className="mypair-inner">
-        <p className="mypair-lead">Bạn trao quà với</p>
-        <h1 className="mypair-name">{partner.name}</h1>
+        <p className="mypair-lead">{reveal.third ? 'Bạn tặng quà cho' : 'Bạn trao quà với'}</p>
+        <h1 className="mypair-name">{to.name}</h1>
         <div className="mypair-dolls">
           <Doll person={me} />
-          <Doll person={partner} />
+          <Doll person={to} />
         </div>
+        {reveal.third && (
+          <p className="mypair-from">
+            <Face person={from} size={56} />
+            <span>
+              Bạn nhận quà từ <strong>{from.name}</strong>
+            </span>
+          </p>
+        )}
       </div>
     </section>
   )
@@ -117,16 +136,16 @@ export function PairRow({ reveal, me }: { reveal: RevealDto; me: MeDto | null })
   const isMine = me !== null && mine(reveal, me)
   return (
     <li className="pair-row fabric" data-mine={isMine}>
-      <span className="pair-no">{reveal.index}</span>
-      <span className="pair-person">
-        <Face person={reveal.left} size={52} />
-        <span>{reveal.left.name}</span>
+      <span className="pair-no" style={{ gridRow: `1 / span ${peopleOf(reveal).length}` }}>
+        {reveal.index}
       </span>
-      <span className="pair-person">
-        <Face person={reveal.right} size={52} />
-        <span>{reveal.right.name}</span>
-      </span>
-      {isMine && <span className="pair-tag">Cặp của bạn</span>}
+      {peopleOf(reveal).map((person) => (
+        <span className="pair-person" key={person.id}>
+          <Face person={person} size={52} />
+          <span>{person.name}</span>
+        </span>
+      ))}
+      {isMine && <span className="pair-tag">{reveal.third ? 'Nhóm của bạn' : 'Cặp của bạn'}</span>}
     </li>
   )
 }
@@ -139,13 +158,14 @@ export function Reveals({ me, live, state }: { me: MeDto; live: Live<StateDto>; 
   const own = reveals.find((r) => mine(r, me))
   const latest = reveals.at(-1)
   const finished = state.state === 'FINISHED'
+  const groups = groupsOf(state.playerCount)
 
   if (!latest)
     return (
       <Scene
         sky={
           <>
-            <h1 className="headline">{PAIRS} hộp quà đã gói xong</h1>
+            <h1 className="headline">{groups} hộp quà đã gói xong</h1>
             <p className="tagline">Nhìn lên màn hình lớn, MC sắp mở hộp đầu tiên.</p>
           </>
         }
@@ -164,25 +184,24 @@ export function Reveals({ me, live, state }: { me: MeDto; live: Live<StateDto>; 
       {showLatest && (
         <section className="latest" key={latest.index} data-fresh={latest.index > baseline}>
           <p className="latest-lead">
-            Vừa mở cặp {latest.index}/{PAIRS}
+            Vừa mở {latest.third ? 'nhóm ba' : 'cặp'} {latest.index}/{groups}
           </p>
           {latest.index > baseline && <Unwrap index={latest.index} />}
           <div className="latest-inner">
             <div className="latest-dolls">
-              <Doll person={latest.left} />
-              <Doll person={latest.right} />
+              {peopleOf(latest).map((person) => (
+                <Doll key={person.id} person={person} />
+              ))}
             </div>
-            <p className="latest-names">
-              <span>{latest.left.name}</span>
-              <span>và</span>
-              <span>{latest.right.name}</span>
-            </p>
+            <p className="latest-names">{peopleOf(latest).map((p) => p.name).join(latest.third ? ', ' : ' và ')}</p>
           </div>
         </section>
       )}
       <details className="opened" open={finished}>
         <summary>
-          {finished ? `Đủ ${PAIRS} cặp` : `Xem các cặp đã mở (${reveals.length}/${PAIRS})`}
+          {finished
+            ? `Đủ ${groupsLabel(state.playerCount)}`
+            : `Xem các cặp đã mở (${reveals.length}/${groups})`}
         </summary>
         <ol>
           {reveals.map((r) => (

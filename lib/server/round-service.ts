@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto'
-import { CAPTIONS, FALLBACK_CAPTION } from '../content/captions.ts'
+import { CAPTIONS, FALLBACK_CAPTION, TRIO_CAPTION } from '../content/captions.ts'
 import { QUESTIONS, QUESTION_VERSION } from '../content/questions.ts'
 import { assignCaptions, sharedCodes, type CaptionCode } from '../domain/captions.ts'
 import {
   ABSENT_ANSWERS,
   BODY_KEYS,
-  PAIRS,
+  groupsLabel,
+  groupsOf,
+  MIN_PLAYERS,
   PLAYERS,
   PURGE_AFTER_DAYS,
 } from '../domain/constants.ts'
@@ -58,8 +60,9 @@ function writeAbsent(tx: Tx, eventId: string, ids: readonly string[], version: s
 }
 
 /**
- * Bốc đều 18 người trong số có mặt, phần còn lại thành hàng dự bị theo đúng thứ tự đã trộn.
- * Không đủ 18 người có mặt thì lấy hết, rồi thêm người vắng trong danh sách cho đủ suất.
+ * Bốc đều trong số có mặt, tối đa 18 suất, phần còn lại thành hàng dự bị theo thứ tự đã trộn.
+ * Không đủ người có mặt thì lấy hết, rồi thêm người vắng trong danh sách.
+ * Danh sách dưới 18 người thì chơi với đúng số người đang có, lẻ người thì có một nhóm ba.
  */
 export function draw(
   ctx: AppContext,
@@ -77,16 +80,17 @@ export function draw(
       const path = paths(ctx.config.eventId)
       const members = await tx.list<MemberDoc>(path.collection('members'))
       const present = members.filter((m) => m.data.present)
-      if (members.length < PLAYERS || present.length === 0)
+      const seats = Math.min(PLAYERS, members.length)
+      if (seats < MIN_PLAYERS || present.length === 0)
         throw invalid(
           'NOT_ENOUGH_PLAYERS',
-          `Danh sách còn thiếu ${PLAYERS - members.length} người để đủ ${PLAYERS}.`,
-          { present: present.length, missing: PLAYERS - members.length },
+          `Cần ít nhất ${MIN_PLAYERS} người trong danh sách và một người có mặt.`,
+          { present: present.length, listed: members.length },
         )
       const absent = shuffle(
         members.filter((m) => !m.data.present),
         ctx.rand,
-      ).slice(0, Math.max(0, PLAYERS - present.length))
+      ).slice(0, Math.max(0, seats - present.length))
       const pool = [...present, ...absent]
       assertDistinctNames(duplicateNames(pool.map((m) => m.data.displayName)))
 
@@ -94,11 +98,11 @@ export function draw(
         pool.map((m) => m.id),
         ctx.rand,
       )
-      const selectedIds = order.slice(0, PLAYERS)
-      const reserveIds = order.slice(PLAYERS)
-      // Mỗi thân dùng cho ba người, trộn một lần rồi gắn cố định theo suất.
+      const selectedIds = order.slice(0, seats)
+      const reserveIds = order.slice(seats)
+      // Mỗi thân dùng cho tối đa ba người, trộn một lần rồi gắn cố định theo suất.
       const bodies = shuffle(
-        Array.from({ length: PLAYERS }, (_, i) => BODY_KEYS[i % BODY_KEYS.length] ?? 'santa'),
+        Array.from({ length: seats }, (_, i) => BODY_KEYS[i % BODY_KEYS.length] ?? 'santa'),
         ctx.rand,
       )
       for (const { id, data } of members) {
@@ -133,8 +137,8 @@ export function openRound(
     expectedRevision: input.expectedRevision,
     run: async (tx, event) => {
       requireState('open', event)
-      if (event.selectedIds.length !== PLAYERS)
-        throw invalid('DRAW_FIRST', `Cần bốc đủ ${PLAYERS} người trước khi mở trả lời.`)
+      if (event.selectedIds.length < MIN_PLAYERS)
+        throw invalid('DRAW_FIRST', 'Cần bốc người chơi trước khi mở trả lời.')
       const path = paths(ctx.config.eventId)
       const selected = await tx.getMany<MemberDoc>(event.selectedIds.map(path.member))
       if (selected.some((m) => m?.status !== 'selected')) throw stateChanged()
@@ -154,7 +158,7 @@ export function openRound(
       writeAbsent(tx, ctx.config.eventId, absent, QUESTION_VERSION, ctx.now())
       return {
         patch: {
-          state: stateAfterSubmit(absent.length),
+          state: stateAfterSubmit(absent.length, event.selectedIds.length),
           questionVersion: QUESTION_VERSION,
           submittedCount: absent.length,
         },
@@ -189,7 +193,7 @@ export function markAbsent(
       const now = ctx.now()
       writeAbsent(tx, ctx.config.eventId, waiting, event.questionVersion ?? '', now)
       const submittedCount = event.submittedCount + waiting.length
-      const state = stateAfterSubmit(submittedCount)
+      const state = stateAfterSubmit(submittedCount, event.selectedIds.length)
       if (state === 'READY') tx.update(path.round, { lockedAt: now })
       return { patch: { submittedCount, state }, response: toCommandDto }
     },
@@ -258,7 +262,7 @@ export function replacePlayer(
         const existing = known ? await tx.get<MemberDoc>(path.member(known.memberId)) : null
         if (known && existing) {
           if (existing.status === 'selected')
-            throw invalid('ALREADY_PLAYING', 'Người này đã có trong 18 người chơi.')
+            throw invalid('ALREADY_PLAYING', 'Người này đã có trong danh sách chơi.')
           incomingId = known.memberId
           write = () =>
             tx.update(path.member(known.memberId), { ...seat, displayName: row.displayName })
@@ -290,7 +294,7 @@ export function replacePlayer(
   })
 }
 
-/** Bài nộp phải khớp chính xác 18 suất và đúng phiên bản câu hỏi, nếu không thì dừng. */
+/** Bài nộp phải khớp chính xác các suất đã chốt và đúng phiên bản câu hỏi, nếu không thì dừng. */
 export function verifyRound(
   event: EventDoc,
   round: RoundDoc | null,
@@ -300,8 +304,8 @@ export function verifyRound(
   const valid =
     round !== null &&
     round.version === event.questionVersion &&
-    expected.size === PLAYERS &&
-    submissions.length === PLAYERS &&
+    expected.size >= MIN_PLAYERS &&
+    submissions.length === expected.size &&
     submissions.every(
       (s) =>
         expected.has(s.id) &&
@@ -309,22 +313,28 @@ export function verifyRound(
         (/^[ABCD]{5}$/.test(s.data.answers) || s.data.answers === ABSENT_ANSWERS),
     )
   if (!valid)
-    throw invalid('ROUND_INVALID', 'Dữ liệu bài nộp chưa khớp 18 người chơi nên chưa ghép.')
+    throw invalid('ROUND_INVALID', 'Dữ liệu bài nộp chưa khớp danh sách người chơi nên chưa ghép.')
   return submissions.map((s) => ({ id: s.id, answers: s.data.answers }))
 }
 
-/** Tự kiểm tra lại kết quả trước khi lưu: đủ 9 cặp, 18 người khác nhau, tổng điểm đúng. */
+const membersOf = (p: { left: string; right: string; third?: string | null }) =>
+  p.third ? [p.left, p.right, p.third] : [p.left, p.right]
+
+/** Tự kiểm tra lại trước khi lưu: đủ nhóm, không sót hay trùng ai, tổng điểm đúng. */
 export function verifyResult(result: MatchResult, rows: readonly MatchRow[]): void {
   const answers = new Map(rows.map((r) => [r.id, r.answers]))
-  const people = new Set(result.pairs.flatMap((p) => [p.left, p.right]))
+  const people = new Set(result.pairs.flatMap(membersOf))
+  const link = (a: string, b: string) =>
+    sharedCodes(answers.get(a) ?? '', answers.get(b) ?? '').length
   const total = result.pairs.reduce(
-    (sum, p) =>
-      sum + sharedCodes(answers.get(p.left) ?? '', answers.get(p.right) ?? '').length,
+    (sum, { left, right, third }) =>
+      sum + link(left, right) + (third ? link(right, third) + link(third, left) : 0),
     0,
   )
   const ok =
-    result.pairs.length === PAIRS &&
-    people.size === PLAYERS &&
+    result.pairs.length === groupsOf(rows.length) &&
+    result.pairs.filter((p) => p.third).length === rows.length % 2 &&
+    people.size === rows.length &&
     [...people].every((id) => answers.has(id)) &&
     total === result.score
   if (!ok) throw new Error('Kết quả ghép không hợp lệ')
@@ -343,13 +353,16 @@ export async function matchRound(
   actor: Principal,
   input: CommandInput,
 ): Promise<MatchDto> {
-  const toDto = (event: EventDoc): MatchDto => ({ ...toCommandDto(event), pairCount: PAIRS })
+  const toDto = (event: EventDoc): MatchDto => ({
+    ...toCommandDto(event),
+    pairCount: groupsOf(event.selectedIds.length),
+  })
   const path = paths(ctx.config.eventId)
   const event = await ctx.snapshot.event({ fresh: true })
   if (!event) throw notFound()
   if (hasResult(event.state)) return toDto(event)
   if (!can('match', event.state))
-    throw conflict('NOT_READY', `Chưa đủ ${PLAYERS} bài nên chưa ghép được.`)
+    throw conflict('NOT_READY', 'Chưa đủ bài nên chưa ghép được.')
   if (event.revision !== input.expectedRevision) throw stateChanged()
 
   const [round, submissions] = await Promise.all([
@@ -376,7 +389,13 @@ export async function matchRound(
       requireState('match', current)
       if (await tx.get<ResultDoc>(path.result)) throw stateChanged()
       const doc: ResultDoc = {
-        pairs: result.pairs.map((p, i) => ({ ...p, caption: captions[i] ?? null })),
+        pairs: result.pairs.map((p, i) => ({
+          left: p.left,
+          right: p.right,
+          third: p.third ?? null,
+          score: p.score,
+          caption: captions[i] ?? null,
+        })),
         score: result.score,
         ways: result.ways,
         algorithm: ALGORITHM_VERSION,
@@ -415,17 +434,16 @@ export function revealNext(
     run: async (tx, event) => {
       requireState('reveal', event)
       const index = event.revealedCount + 1
-      if (input.expectedIndex !== index || index > PAIRS) throw stateChanged()
+      const groups = groupsOf(event.selectedIds.length)
+      if (input.expectedIndex !== index || index > groups) throw stateChanged()
       const path = paths(ctx.config.eventId)
       const result = await tx.get<ResultDoc>(path.result)
       const round = await tx.get<RoundDoc>(path.round)
       const pair = result?.pairs[index - 1]
       if (!pair || !round) throw new Error(`Thiếu dữ liệu cặp ${index}`)
-      const [left, right] = await tx.getMany<MemberDoc>([
-        path.member(pair.left),
-        path.member(pair.right),
-      ])
-      if (!left || !right) throw new Error(`Thiếu người chơi ở cặp ${index}`)
+      const [left, right, third] = await tx.getMany<MemberDoc>(membersOf(pair).map(path.member))
+      if (!left || !right || (pair.third && !third))
+        throw new Error(`Thiếu người chơi ở cặp ${index}`)
 
       const doc: RevealDoc = {
         index,
@@ -433,16 +451,22 @@ export function revealNext(
         rightId: pair.right,
         left: toPerson(pair.left, left),
         right: toPerson(pair.right, right),
+        third: pair.third && third ? toPerson(pair.third, third) : null,
         sharedChoiceText: pair.caption ? optionText(round, pair.caption) : null,
-        mcLine: pair.caption ? CAPTIONS[pair.caption] : FALLBACK_CAPTION,
-        perfectMatch: pair.score === round.questions.length,
+        mcLine: pair.third
+          ? TRIO_CAPTION
+          : pair.caption
+            ? CAPTIONS[pair.caption]
+            : FALLBACK_CAPTION,
+        // Nhóm ba có ba đôi bên trong nên trùng tuyệt đối là gấp ba số câu.
+        perfectMatch: pair.score === round.questions.length * (pair.third ? 3 : 1),
         revealedAt: ctx.now(),
       }
       tx.create(path.reveal(index), doc)
       return {
         patch: {
           revealedCount: index,
-          state: stateAfterReveal(index),
+          state: stateAfterReveal(index, groups),
           stageMode: 'current',
           stageIndex: index,
         },
@@ -466,8 +490,11 @@ export function setStage(
     run: async (_tx, event) => {
       requireState('stage', event)
       if (input.mode === 'grid') {
-        if (event.revealedCount < PAIRS)
-          throw invalid('GRID_TOO_EARLY', `Mở đủ ${PAIRS} cặp rồi mới xem được cả lưới.`)
+        if (event.revealedCount < groupsOf(event.selectedIds.length))
+          throw invalid(
+            'GRID_TOO_EARLY',
+            `Mở đủ ${groupsLabel(event.selectedIds.length)} rồi mới xem được cả lưới.`,
+          )
         return { patch: { stageMode: 'grid' }, response: toCommandDto }
       }
       const index =

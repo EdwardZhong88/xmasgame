@@ -144,7 +144,7 @@ function SignedIn() {
       <Lobby
         me={me}
         live={live}
-        title="Bạn có tên trong 18 người chơi!"
+        title="Bạn có tên trong danh sách chơi!"
         note="Chờ MC mở câu hỏi, trang sẽ tự chuyển."
       />
     )

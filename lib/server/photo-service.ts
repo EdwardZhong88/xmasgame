@@ -144,8 +144,8 @@ export async function readPhoto(
     if (viewer.member?.photoKey) allowed.add(viewer.member.photoKey)
     if (isPlaying(viewer)) {
       for (const pair of await ctx.snapshot.reveals(viewer.event))
-        for (const person of [pair.left, pair.right])
-          if (person.photo) allowed.add(person.photo.id)
+        for (const person of [pair.left, pair.right, pair.third])
+          if (person?.photo) allowed.add(person.photo.id)
     }
   }
   if (!allowed.has(photoId)) throw missing()

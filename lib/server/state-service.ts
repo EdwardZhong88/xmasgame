@@ -10,7 +10,7 @@ import { PLAYERS } from '../domain/constants.ts'
 import { can } from '../domain/states.ts'
 import { isPlaying, resolveViewer } from './access.ts'
 import type { AppContext, Principal } from './context.ts'
-import { toPerson, type RevealDoc } from './docs.ts'
+import { toPerson, type EventDoc, type RevealDoc } from './docs.ts'
 import { forbidden } from './errors.ts'
 import type { Members } from './snapshot.ts'
 
@@ -42,6 +42,7 @@ export async function getState(
     revision: event.revision,
     isAdmin: principal.isAdmin,
     me: null,
+    playerCount: playerCountOf(event, viewer.members.size),
     submittedCount: null,
     revealedCount: null,
     reveals: [],
@@ -87,12 +88,18 @@ export async function getState(
   return dto
 }
 
+/** Đã bốc thì theo số suất đã chốt, chưa bốc thì theo danh sách, tối đa 18. */
+function playerCountOf(event: EventDoc, members: number): number {
+  return event.selectedIds.length || Math.min(PLAYERS, members)
+}
+
 function toReveal(doc: RevealDoc, hidePhotos: boolean): RevealDto {
   const person = (p: PersonDto): PersonDto => (hidePhotos ? { ...p, photo: null } : p)
   return {
     index: doc.index,
     left: person(doc.left),
     right: person(doc.right),
+    third: doc.third ? person(doc.third) : null,
     sharedChoice: doc.sharedChoiceText,
     mcLine: doc.mcLine,
     perfect: doc.perfectMatch,
@@ -130,15 +137,16 @@ export async function getRoster(
     state: event.state,
     members: rows,
     presentCount: rows.filter((r) => r.present).length,
+    playerCount: playerCountOf(event, members.size),
     selectedIds: event.selectedIds,
     reserveIds: event.reserveIds,
-    timing: timingOf(members),
+    timing: timingOf(members, playerCountOf(event, members.size)),
     purgeAt: event.purgeAt?.toISOString() ?? null,
   }
 }
 
 /** Chỉ dùng mốc bắt đầu và nộp để kiểm tra mục tiêu 2 phút, gộp chung cả phòng. */
-function timingOf(members: Members): RosterDto['timing'] {
+function timingOf(members: Members, players: number): RosterDto['timing'] {
   const seconds: number[] = []
   let finished = 0
   for (const m of members.values()) {
@@ -146,7 +154,7 @@ function timingOf(members: Members): RosterDto['timing'] {
     finished++
     if (m.startedAt) seconds.push((m.submittedAt.getTime() - m.startedAt.getTime()) / 1000)
   }
-  if (finished < PLAYERS || seconds.length === 0) return null
+  if (finished < players || seconds.length === 0) return null
   seconds.sort((a, b) => a - b)
   return {
     finished: seconds.length,
